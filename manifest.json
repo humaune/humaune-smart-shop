@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "হুমায়ুন স্মার্ট শপ ম্যানেজমেন্ট",
+  "short_name": "হুমায়ুন POS",
+  "description": "বিক্রয়, POS, কাস্টমার বাকি, স্টক ও আয়-ব্যয়ের হিসাব",
+  "lang": "bn-BD",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f6fa",
+  "theme_color": "#0A1F44",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {"src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
