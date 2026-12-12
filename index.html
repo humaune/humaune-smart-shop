@@ -84,13 +84,44 @@
             }
         }
     </style>
+<style id="modern">
+body{background:linear-gradient(160deg,#eef2fb,#f8f9fc 60%,#fbf7ea)}
+#sidebar{background-image:linear-gradient(180deg,#0A1F44,#06142E)}
+main .rounded-2xl{border-radius:1.25rem;box-shadow:0 1px 2px rgba(10,31,68,.05),0 8px 24px -12px rgba(10,31,68,.15)}
+button{transition:transform .12s,filter .12s,background-color .15s}
+button:active{transform:scale(.96)}
+input,select{min-height:40px}input[type=checkbox],input[type=radio]{min-height:0}
+input:focus,select:focus{box-shadow:0 0 0 3px rgba(212,175,55,.35)}
+#bnav{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:20;display:flex;background:#0A1F44;border-radius:18px;padding:6px;box-shadow:0 10px 30px rgba(6,20,46,.35)}
+#bnav button{flex:1;color:#cbd5e1;font-size:11px;padding:6px 0}#bnav i{display:block;font-size:17px;color:#FFD700}
+@media(min-width:768px){#bnav{display:none}}
+@media(max-width:767px){main{padding-bottom:96px!important}}
+#lock{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at top,#0F2C59,#06142E)}
+#lock.off{display:none}
+@media print{#bnav,#lock{display:none!important}}
+</style>
 </head>
 <body class="text-slate-800 antialiased selection:bg-gold-500 selection:text-navy-900 relative">
 
     <!-- Subtle Watermarked Cover Photo Background -->
     <div id="app-cover-bg"></div>
 
-    <!-- Toast Container -->
+    <nav id="bnav">
+<button onclick="switchTab('dashboard')"><i class="fa-solid fa-chart-line"></i>হোম</button>
+<button onclick="switchTab('pos')"><i class="fa-solid fa-cash-register"></i>বিক্রয়</button>
+<button onclick="switchTab('customers')"><i class="fa-solid fa-users"></i>বাকি</button>
+<button onclick="switchTab('inventory')"><i class="fa-solid fa-boxes-stacked"></i>স্টক</button>
+<button onclick="switchTab('ledger')"><i class="fa-solid fa-book"></i>খাতা</button>
+</nav>
+<div id="lock"><form id="lock-form" class="bg-white rounded-3xl p-7 w-full max-w-xs text-center shadow-2xl">
+<i class="fa-solid fa-lock text-3xl text-gold-600"></i>
+<h2 id="lock-title" class="font-bold text-lg text-navy-900 mt-3 mb-4"></h2>
+<input id="pin1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN" class="w-full text-center tracking-widest border border-slate-300 rounded-xl py-2 mb-2">
+<input id="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN আবার লিখুন" class="w-full text-center border border-slate-300 rounded-xl py-2 mb-2">
+<p id="lock-msg" class="text-rose-600 text-xs h-5"></p>
+<button class="w-full py-2.5 rounded-xl bg-navy-900 text-gold-400 font-bold">প্রবেশ করুন</button>
+</form></div>
+<!-- Toast Container -->
     <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
     <div class="min-h-screen flex flex-col md:flex-row">
@@ -162,7 +193,11 @@
                 </nav>
             </div>
 
-            <!-- Backup & Data Management -->
+            <div class="px-3.5 grid grid-cols-2 gap-1.5 text-xs">
+<button onclick="lockApp()" class="py-2 rounded-lg bg-gold-500 text-navy-950 font-bold"><i class="fa-solid fa-lock"></i> লক করুন</button>
+<button onclick="changePin()" class="py-2 rounded-lg bg-navy-800 text-white">PIN বদলান</button>
+</div>
+<!-- Backup & Data Management -->
             <div class="p-3.5 m-3.5 rounded-xl bg-navy-950 border border-navy-800 space-y-2">
                 <p class="text-[11px] font-bold text-gold-400 uppercase tracking-wider flex items-center gap-1.5">
                     <i class="fa-solid fa-database"></i> ডেটা ব্যাকআপ ও রিপোর্ট
@@ -228,7 +263,7 @@
             <section id="section-dashboard" class="space-y-6">
                 <!-- Shop Cover Banner Card -->
                 <div class="relative rounded-2xl overflow-hidden shadow-md border border-gold-500/40 bg-navy-900">
-                    <img id="dashboard-cover-img" src="facebook cover .jpg" onerror="this.style.display='none'" alt="দোকানের ব্যানার" class="w-full h-32 sm:h-44 md:h-52 object-cover object-center">
+                    <img id="dashboard-cover-img" src="cover photo.jpg" onerror="this.style.display='none'" alt="দোকানের ব্যানার" class="w-full h-32 sm:h-44 md:h-52 object-cover object-center">
                     <div class="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200 border-t border-gold-500/30">
                         <span id="banner-tagline" class="font-semibold text-gold-400"><i class="fa-solid fa-award mr-1.5"></i>স্টেশনারি ও ডিজিটাল প্রয়োজনে আপনার নির্ভরযোগ্য প্রতিষ্ঠান</span>
                         <span id="banner-contact" class="text-slate-300"><i class="fa-solid fa-phone text-gold-400 mr-1"></i>০১৭১২৫৭৫৫৭৩ • বনানী, কলেজ রোড, পটুয়াখালী</span>
@@ -798,7 +833,7 @@
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">কভার ফটো (URL বা ফাইল আপলোড)</label>
                             <div class="flex gap-1.5">
-                                <input type="text" id="set-shop-cover" placeholder="facebook cover .jpg" class="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs">
+                                <input type="text" id="set-shop-cover" placeholder="cover photo.jpg" class="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs">
                                 <label class="px-2.5 py-1.5 bg-navy-900 text-gold-400 rounded-lg text-xs font-semibold cursor-pointer hover:bg-navy-800 shrink-0">
                                     আপলোড <input type="file" accept="image/*" class="hidden" onchange="handleImageUpload(event, 'set-shop-cover')">
                                 </label>
@@ -859,7 +894,7 @@
   if (!sheet) {
     return ContentService.createTextOutput(JSON.stringify({ status: 'empty' })).setMimeType(ContentService.MimeType.JSON);
   }
-  var jsonStr = sheet.getRange('A1').getValue();
+  var jsonStr = sheet.getRange(1, 1, Math.max(1, sheet.getLastRow()), 1).getValues().map(function(r){ var v = String(r[0]); return v.charAt(0) === '~' ? v.slice(1) : v; }).join('');
   return ContentService.createTextOutput(jsonStr || JSON.stringify({ status: 'empty' })).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -867,7 +902,10 @@ function doPost(e) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName('AppState') || ss.insertSheet('AppState');
   var raw = e.postData.contents;
-  sheet.getRange('A1').setValue(raw);
+  var parts = [];
+  for (var i = 0; i &lt; raw.length; i += 40000) parts.push(['~' + raw.substr(i, 40000)]);
+  sheet.getRange('A:A').clearContent();
+  sheet.getRange(1, 1, parts.length, 1).setValues(parts);
   
   try {
     var data = JSON.parse(raw);
@@ -1210,6 +1248,8 @@ function updateReadableSheets(ss, data) {
         const STORAGE_KEY = 'humayun_stationery_pos_v3';
         let posCart = []; // Temporary shopping cart array
         let isSyncing = false;
+        let changeNo = 0;
+        function clean(o) { for (const k in o) { if (typeof o[k] === 'string') o[k] = o[k].replace(/</g,'‹').replace(/>/g,'›'); else if (o[k] && typeof o[k] === 'object') clean(o[k]); } }
 
         // Utility: Today's date YYYY-MM-DD
         function getTodayStr() {
@@ -1246,7 +1286,7 @@ function updateReadableSheets(ss, data) {
                     phone: '০১৭১২৫৭৫৫৭৩',
                     initialCapital: 50000,
                     logoUrl: 'logo.png',
-                    coverUrl: 'facebook cover .jpg',
+                    coverUrl: 'cover photo.jpg',
                     gsheetUrl: '',
                     autoSync: true
                 },
@@ -1343,10 +1383,12 @@ function updateReadableSheets(ss, data) {
                     if (appState.shop.initialCapital === undefined) appState.shop.initialCapital = 50000;
                     if (!appState.shop.tagline) appState.shop.tagline = 'স্টেশনারি ও ডিজিটাল প্রয়োজনে আপনার নির্ভরযোগ্য প্রতিষ্ঠান';
                     if (!appState.shop.logoUrl) appState.shop.logoUrl = 'logo.png';
-                    if (!appState.shop.coverUrl) appState.shop.coverUrl = 'facebook cover .jpg';
+                    if (!appState.shop.coverUrl) appState.shop.coverUrl = 'cover photo.jpg';
                 } else {
                     saveState(false);
                 }
+                if (appState.shop.coverUrl === 'facebook cover ' + '.jpg') appState.shop.coverUrl = 'cover photo.jpg';
+                clean(appState);
             } catch (e) {
                 console.error("Load error:", e);
             }
@@ -1354,6 +1396,8 @@ function updateReadableSheets(ss, data) {
 
         function saveState(triggerAutoSync = true) {
             try {
+                clean(appState);
+                if (triggerAutoSync && appState.shop.gsheetUrl) { localStorage.setItem('humayun_unsynced','1'); changeNo++; }
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
                 updateAllUI();
                 if (triggerAutoSync && appState.shop.gsheetUrl && appState.shop.autoSync) {
@@ -1385,7 +1429,7 @@ function updateReadableSheets(ss, data) {
                 showToast('প্রথমে Google Sheets Web App URL যুক্ত করুন!', 'error');
                 return;
             }
-            syncWithGoogleSheets('pull');
+            syncWithGoogleSheets(localStorage.getItem('humayun_unsynced') ? 'push' : 'pull');
         }
 
         async function syncWithGoogleSheets(mode = 'push', silent = false) {
@@ -1397,6 +1441,7 @@ function updateReadableSheets(ss, data) {
             if (isSyncing) return;
 
             isSyncing = true;
+            const startNo = changeNo;
             const syncIcon = document.getElementById('top-sync-icon');
             if (syncIcon) syncIcon.classList.add('fa-spin');
             updateCloudStatusUI('syncing', mode === 'push' ? 'ক্লাউডে পাঠানো হচ্ছে...' : 'ক্লাউড থেকে আনা হচ্ছে...');
@@ -1411,6 +1456,7 @@ function updateReadableSheets(ss, data) {
                     });
                     const data = await res.json();
                     if (data && data.status === 'success') {
+                        if (startNo === changeNo) localStorage.removeItem('humayun_unsynced');
                         updateCloudStatusUI('connected', 'Google Sheets সিঙ্কড');
                         if (!silent) showToast('সব হিসাব Google Sheets-এ সেভ হয়েছে!');
                     } else {
@@ -1424,6 +1470,8 @@ function updateReadableSheets(ss, data) {
                         if (!silent) showToast('Google Sheet-এ এখনো কোনো ডেটা নেই। প্রথমে Push করুন।', 'error');
                     } else if (data && Array.isArray(data.products) && Array.isArray(data.transactions)) {
                         // Preserve local gsheetUrl & autoSync settings
+                        if (startNo !== changeNo) return;
+                        clean(data);
                         const savedUrl = appState.shop.gsheetUrl;
                         const savedAuto = appState.shop.autoSync;
                         appState = data;
@@ -1445,6 +1493,7 @@ function updateReadableSheets(ss, data) {
             } finally {
                 isSyncing = false;
                 if (syncIcon) syncIcon.classList.remove('fa-spin');
+                if (startNo !== changeNo && appState.shop.autoSync) setTimeout(() => syncWithGoogleSheets('push', true), 500);
             }
         }
 
@@ -1465,7 +1514,15 @@ function updateReadableSheets(ss, data) {
             if (!file) return;
             const reader = new FileReader();
             reader.onload = function(e) {
-                document.getElementById(targetInputId).value = e.target.result;
+                const img = new Image();
+                img.onload = () => {
+                    const k = Math.min(1, 600 / Math.max(img.width, img.height));
+                    const c = document.createElement('canvas');
+                    c.width = img.width * k; c.height = img.height * k;
+                    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                    document.getElementById(targetInputId).value = c.toDataURL('image/webp', 0.75);
+                };
+                img.src = e.target.result;
                 showToast('ছবি লোড হয়েছে! নিচে "সব সেটিংস সেভ করুন" চাপুন।');
             };
             reader.readAsDataURL(file);
@@ -1568,7 +1625,7 @@ function updateReadableSheets(ss, data) {
             document.getElementById('set-shop-capital').value = appState.shop.initialCapital || 0;
             document.getElementById('set-shop-tagline').value = appState.shop.tagline || '';
             document.getElementById('set-shop-logo').value = appState.shop.logoUrl || 'logo.png';
-            document.getElementById('set-shop-cover').value = appState.shop.coverUrl || 'facebook cover .jpg';
+            document.getElementById('set-shop-cover').value = appState.shop.coverUrl || 'cover photo.jpg';
             document.getElementById('set-gsheet-url').value = appState.shop.gsheetUrl || '';
             document.getElementById('set-gsheet-autosync').checked = appState.shop.autoSync !== false;
             document.getElementById('settings-modal').classList.remove('hidden');
@@ -1584,7 +1641,7 @@ function updateReadableSheets(ss, data) {
             appState.shop.initialCapital = parseFloat(document.getElementById('set-shop-capital').value) || 0;
             appState.shop.tagline = document.getElementById('set-shop-tagline').value.trim();
             appState.shop.logoUrl = document.getElementById('set-shop-logo').value.trim() || 'logo.png';
-            appState.shop.coverUrl = document.getElementById('set-shop-cover').value.trim() || 'facebook cover .jpg';
+            appState.shop.coverUrl = document.getElementById('set-shop-cover').value.trim() || 'cover photo.jpg';
             appState.shop.gsheetUrl = document.getElementById('set-gsheet-url').value.trim();
             appState.shop.autoSync = document.getElementById('set-gsheet-autosync').checked;
 
@@ -1941,7 +1998,7 @@ function updateReadableSheets(ss, data) {
             const subtotal = posCart.reduce((sum, item) => sum + item.total, 0);
             const discount = parseFloat(document.getElementById('pos-discount').value) || 0;
             const netTotal = Math.max(0, subtotal - discount);
-            const paidAmount = parseFloat(document.getElementById('pos-paid-amount').value) || 0;
+            const paidAmount = Math.min(netTotal, Math.max(0, parseFloat(document.getElementById('pos-paid-amount').value) || 0));
             const dueAmount = Math.max(0, netTotal - paidAmount);
             const custId = document.getElementById('pos-customer-select').value;
             const method = document.getElementById('pos-payment-method').value;
@@ -1978,7 +2035,7 @@ function updateReadableSheets(ss, data) {
 
             const now = new Date();
             const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-            const invoiceId = 'INV-' + Math.floor(10000 + Math.random() * 90000);
+            const invoiceId = 'INV-' + String(Date.now()).slice(-8);
 
             const saleTx = {
                 id: invoiceId,
@@ -2165,6 +2222,7 @@ function updateReadableSheets(ss, data) {
         }
 
         function deleteCustomer(id) {
+            if (appState.customers.some(c => c.id === id && Number(c.totalDue) > 0)) { showToast('বাকি থাকা কাস্টমার মোছা যাবে না!', 'error'); return; }
             openConfirmModal('কাস্টমার মুছে ফেলবেন?', 'এই কাস্টমারের প্রোফাইল তালিকা থেকে মুছে যাবে।', () => {
                 appState.customers = appState.customers.filter(c => c.id !== id);
                 saveState();
@@ -2403,6 +2461,8 @@ function updateReadableSheets(ss, data) {
                     date: getTodayStr(),
                     time: now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
                     type: 'purchase',
+                    productId: prod.id,
+                    qty: qty,
                     category: 'পণ্য ক্রয় (Stock In)',
                     description: `স্টক ক্রয়: ${prod.name} (${toBn(qty)} টি)`,
                     amount: qty * buyPrice
@@ -2548,6 +2608,18 @@ function updateReadableSheets(ss, data) {
 
         function deleteTransaction(id) {
             openConfirmModal('লেনদেনটি মুছে ফেলবেন?', 'হিসাবের খাতা থেকে এই এন্ট্রিটি মুছে যাবে।', () => {
+                const tx = appState.transactions.find(t => t.id === id);
+                if (!tx) return;
+                const prodOf = pid => appState.products.find(p => p.id === pid);
+                const cust = appState.customers.find(c => c.id === tx.customerId);
+                if (tx.type === 'sale') {
+                    (tx.items || []).forEach(i => { const p = prodOf(i.productId); if (p) p.stock = Number(p.stock) + i.qty; });
+                    if (cust) cust.totalDue = Math.max(0, Number(cust.totalDue) - (tx.dueAmount || 0));
+                } else if (tx.type === 'due_collection' && cust) {
+                    cust.totalDue = Number(cust.totalDue) + Number(tx.amount || 0);
+                } else if (tx.type === 'purchase' && prodOf(tx.productId)) {
+                    const p = prodOf(tx.productId); p.stock = Math.max(0, p.stock - tx.qty);
+                }
                 appState.transactions = appState.transactions.filter(t => t.id !== id);
                 saveState();
                 showToast('লেনদেন মুছে ফেলা হয়েছে!');
@@ -2625,7 +2697,7 @@ function updateReadableSheets(ss, data) {
         // --- INITIALIZATION ---
         function updateAllUI() {
             const logoSrc = appState.shop.logoUrl || 'logo.png';
-            const coverSrc = appState.shop.coverUrl || 'facebook cover .jpg';
+            const coverSrc = appState.shop.coverUrl || 'cover photo.jpg';
 
             document.getElementById('sidebar-shop-logo').src = logoSrc;
             document.getElementById('mobile-shop-logo').src = logoSrc;
@@ -2669,9 +2741,52 @@ function updateReadableSheets(ss, data) {
 
             // Auto-pull latest data on load if Google Sheets URL is configured
             if (appState.shop.gsheetUrl) {
-                syncWithGoogleSheets('pull', true);
+                syncWithGoogleSheets(localStorage.getItem('humayun_unsynced') ? 'push' : 'pull', true);
             }
         };
     </script>
+<script>
+// PIN lock
+const PIN_KEY = 'humayun_pin';
+const $ = id => document.getElementById(id);
+async function hashPin(p) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('humayun:' + p));
+    return Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
+}
+function setInert(v) { [...document.body.children].forEach(el => { if (el.id !== 'lock') el.inert = v; }); }
+function lockApp() {
+    const isNew = !localStorage.getItem(PIN_KEY);
+    $('lock-title').innerText = isNew ? '৪–৬ সংখ্যার নতুন PIN দিন' : 'PIN দিন';
+    $('pin2').style.display = isNew ? '' : 'none';
+    $('pin1').value = $('pin2').value = ''; $('lock-msg').innerText = '';
+    $('lock').classList.remove('off'); setInert(true); $('pin1').focus();
+}
+let fails = 0, waitUntil = 0;
+$('lock-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (Date.now() < waitUntil) { $('lock-msg').innerText = '৩০ সেকেন্ড পরে চেষ্টা করুন'; return; }
+    const p = $('pin1').value, saved = localStorage.getItem(PIN_KEY);
+    if (!/^\d{4,6}$/.test(p)) { $('lock-msg').innerText = '৪–৬টি ইংরেজি সংখ্যা দিন'; return; }
+    if (!saved) {
+        if (p !== $('pin2').value) { $('lock-msg').innerText = 'দুটি PIN মেলেনি'; return; }
+        localStorage.setItem(PIN_KEY, await hashPin(p));
+    } else if (await hashPin(p) !== saved) {
+        if (++fails >= 5) { fails = 0; waitUntil = Date.now() + 30000; }
+        $('lock-msg').innerText = 'ভুল PIN'; $('pin1').value = ''; return;
+    }
+    fails = 0; $('lock').classList.add('off'); setInert(false);
+});
+async function changePin() {
+    const old = prompt('বর্তমান PIN');
+    if (old === null) return;
+    if (await hashPin(old) !== localStorage.getItem(PIN_KEY)) { showToast('ভুল PIN', 'error'); return; }
+    localStorage.removeItem(PIN_KEY); lockApp();
+}
+let last = Date.now();
+const idleCheck = () => { if (Date.now() - last > 300000 && $('lock').classList.contains('off')) lockApp(); };
+setInterval(idleCheck, 10000);
+['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => { idleCheck(); last = Date.now(); }, true));
+lockApp();
+</script>
 </body>
 </html>
