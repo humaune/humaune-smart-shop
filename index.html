@@ -85,6 +85,7 @@
         }
     </style>
 <style id="modern">
+div:has(> div > #set-shop-cover){display:none}
 body{background:linear-gradient(160deg,#eef2fb,#f8f9fc 60%,#fbf7ea)}
 #sidebar{background-image:linear-gradient(180deg,#0A1F44,#06142E)}
 main .rounded-2xl{border-radius:1.25rem;box-shadow:0 1px 2px rgba(10,31,68,.05),0 8px 24px -12px rgba(10,31,68,.15)}
@@ -104,7 +105,6 @@ input:focus,select:focus{box-shadow:0 0 0 3px rgba(212,175,55,.35)}
 <body class="text-slate-800 antialiased selection:bg-gold-500 selection:text-navy-900 relative">
 
     <!-- Subtle Watermarked Cover Photo Background -->
-    <div id="app-cover-bg"></div>
 
     <nav id="bnav">
 <button onclick="switchTab('dashboard')"><i class="fa-solid fa-chart-line"></i>হোম</button>
@@ -263,7 +263,6 @@ input:focus,select:focus{box-shadow:0 0 0 3px rgba(212,175,55,.35)}
             <section id="section-dashboard" class="space-y-6">
                 <!-- Shop Cover Banner Card -->
                 <div class="relative rounded-2xl overflow-hidden shadow-md border border-gold-500/40 bg-navy-900">
-                    <img id="dashboard-cover-img" src="cover photo.jpg" onerror="this.style.display='none'" alt="দোকানের ব্যানার" class="w-full h-32 sm:h-44 md:h-52 object-cover object-center">
                     <div class="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200 border-t border-gold-500/30">
                         <span id="banner-tagline" class="font-semibold text-gold-400"><i class="fa-solid fa-award mr-1.5"></i>স্টেশনারি ও ডিজিটাল প্রয়োজনে আপনার নির্ভরযোগ্য প্রতিষ্ঠান</span>
                         <span id="banner-contact" class="text-slate-300"><i class="fa-solid fa-phone text-gold-400 mr-1"></i>০১৭১২৫৭৫৫৭৩ • বনানী, কলেজ রোড, পটুয়াখালী</span>
@@ -2697,12 +2696,9 @@ function updateReadableSheets(ss, data) {
         // --- INITIALIZATION ---
         function updateAllUI() {
             const logoSrc = appState.shop.logoUrl || 'logo.png';
-            const coverSrc = appState.shop.coverUrl || 'cover photo.jpg';
 
             document.getElementById('sidebar-shop-logo').src = logoSrc;
             document.getElementById('mobile-shop-logo').src = logoSrc;
-            document.getElementById('dashboard-cover-img').src = coverSrc;
-            document.getElementById('app-cover-bg').style.backgroundImage = `url('${coverSrc}')`;
 
             document.getElementById('sidebar-shop-name').innerText = appState.shop.name;
             document.getElementById('sidebar-shop-address').innerHTML = `<i class="fa-solid fa-location-dot text-gold-400 mr-1"></i>${appState.shop.address}`;
