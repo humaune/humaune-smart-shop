@@ -48,4 +48,4 @@ const oldLoadCloud=loadCloud;loadCloud=async function(){await resolveOrg();for(c
 const oldSaveRow=saveRow;saveRow=async function(table,row){if(mode==='cloud'){const payload={...row,org_id:orgId};const {error}=await db.from(table).upsert(payload);if(error)throw error}else oldSaveRow(table,row)};
 init();
 
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(console.warn));
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.warn));
