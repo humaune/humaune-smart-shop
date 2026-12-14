@@ -5,3 +5,37 @@
 @media(max-width:390px){.stats{grid-template-columns:1fr 1fr}.top-actions .btn{font-size:11px}.topbar h1{font-size:18px}}
 
 .brand-mark img,.logo-preview img{width:100%;height:100%;object-fit:contain;border-radius:inherit}.logo-setting{display:flex;align-items:center;gap:16px;padding:4px 0 18px}.logo-preview{width:88px;height:88px;flex:0 0 88px;border:1px dashed #cbd3df;border-radius:14px;background:#f7f8fb;display:grid;place-items:center;color:#17243b;font:800 24px Inter;overflow:hidden}.logo-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.logo-controls b{width:100%}.logo-controls p{width:100%;margin:0 0 4px}.brand-mark{overflow:hidden;flex:0 0 44px}
+
+/* Modern dashboard and ROI analytics */
+:root{--surface:#fff;--shadow:0 12px 34px rgba(22,38,68,.075)}
+body{background:radial-gradient(ellipse at 82% 0%,#eaf0fb 0,transparent 34%),#f5f7fb}
+.sidebar{background:linear-gradient(165deg,#101c35 0%,#172b4c 58%,#0e1930 100%)}
+.brand-mark{box-shadow:0 7px 20px #d5ad5045}
+.nav-item{transition:background .18s ease,transform .18s ease,color .18s ease}
+.nav-item:hover{transform:translateX(2px)}
+.stat,.panel,.table-card,.form-card{border-radius:17px;box-shadow:0 10px 30px rgba(20,38,68,.055);transition:transform .18s ease,box-shadow .18s ease}
+.stat:hover,.panel:hover{box-shadow:0 15px 36px rgba(20,38,68,.09)}
+.stat{padding:19px;background:linear-gradient(145deg,#fff,#fbfcff)}
+.stat strong{letter-spacing:-.7px}
+.btn{border-radius:11px;transition:transform .16s ease,box-shadow .16s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn.primary{background:linear-gradient(135deg,#142541,#203b64);box-shadow:0 7px 18px #14254125}
+.panel{padding:20px}
+.roi-panel{margin:4px 0 18px;padding:22px;border:1px solid #e4e9f2;border-radius:19px;background:linear-gradient(120deg,#fff 0%,#f9fbff 58%,#f1f5fd 100%);box-shadow:0 12px 34px rgba(22,38,68,.065)}
+.roi-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:17px}
+.roi-heading h3{font-size:17px;margin:3px 0 4px;color:#152744}
+.roi-heading p{margin:0;color:#8490a3;font-size:11px}
+.roi-kicker{font:700 9px Inter,sans-serif;letter-spacing:1.5px;color:#b18b39}
+.roi-icon{width:40px;height:40px;border-radius:13px;background:#f4e9c9;color:#9b7628;display:grid;place-items:center;font-size:24px}
+.roi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.roi-metric{padding:14px;border:1px solid #e8edf4;background:#fff;border-radius:13px;min-width:0}
+.roi-metric small{display:block;color:#8390a3;font-size:10px;margin-bottom:8px}
+.roi-metric strong{display:block;color:#1b2d4a;font-size:clamp(14px,1.5vw,20px);font-weight:700;overflow-wrap:anywhere}
+.roi-metric.profit strong{color:#16845f}
+.roi-metric.roi-result{background:linear-gradient(140deg,#132440,#203b63);border-color:#203b63;color:#fff}
+.roi-metric.roi-result small,.roi-metric.roi-result span{color:#d9c27e}
+.roi-metric.roi-result strong{color:#fff;font-size:clamp(20px,2vw,27px)}
+.roi-metric.roi-result span{font-size:9px;display:block;margin-top:3px}
+.roi-foot{font-size:10px;color:#8a95a6;line-height:1.7;margin:14px 0 12px}
+@media(max-width:900px){.roi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.roi-panel{padding:15px}.roi-grid{gap:8px}.roi-metric{padding:11px}.roi-heading h3{font-size:15px}}
