@@ -1,52 +1,1190 @@
-const $=s=>document.querySelector(s), money=n=>'৳ '+Number(n||0).toLocaleString('bn-BD',{maximumFractionDigits:2}), today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}, bnDate=d=>new Date(d+'T00:00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'short',year:'numeric'});
-const cfg=window.APP_CONFIG||{};let db=null,user=null,currentRole='owner',mode='local',page='dashboard',data={products:[],customers:[],sales:[],expenses:[],incomes:[],due_collections:[],purchases:[],legacy_history:[],settings:{shop_name:'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার',phone:'',address:'',logo_url:'',initial_capital:0}},cart=[];
-const titles={dashboard:'ড্যাশবোর্ড',pos:'বিক্রয় / POS',products:'পণ্য ও স্টক',customers:'কাস্টমার ও বাকি',purchases:'পণ্য ক্রয়',accounts:'আয়-ব্যয় ও হিসাব',reports:'রিপোর্ট',settings:'সেটিংস'};
-function esc(v=''){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function toast(t){const el=document.createElement('div');el.className='toast';el.textContent=t;$('#toast-root').append(el);setTimeout(()=>el.remove(),3200)}
-function id(){return crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)}
-function persist(){if(mode==='local'){localStorage.setItem('humayun_erp_v1',JSON.stringify(data));}}
-function readLocal(){try{const v=JSON.parse(localStorage.getItem('humayun_erp_v1')||'null');if(v)data={...data,...v}}catch(e){toast('লোকাল ডেটা পড়া যায়নি; ব্যাকআপ ফাইল পরীক্ষা করুন।')}}
-async function init(){const boot=$('#boot');$('#year').textContent=new Date().getFullYear();$('#today-date').textContent=bnDate(today());$('#date-label').textContent=new Date().toLocaleDateString('bn-BD',{weekday:'long'});if(cfg.supabaseUrl&&cfg.supabaseAnonKey){try{const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');db=createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);mode='cloud';$('#connection-label').textContent='ক্লাউড সংযুক্ত';$('#auth-note').textContent='আপনার Supabase অ্যাকাউন্টের ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।';const {data:s}=await db.auth.getSession();if(s.session){user=s.session.user;try{await loadCloud();showApp()}catch(e){console.error(e);showAuth();$('#auth-note').textContent='অ্যাকাউন্ট/ডেটাবেস সেটআপ অসম্পূর্ণ: '+e.message}}else showAuth();db.auth.onAuthStateChange(async(_e,sess)=>{if(sess){user=sess.user;try{await loadCloud();showApp()}catch(e){console.error(e);showAuth();$('#auth-note').textContent='ডেটাবেস প্রস্তুত নয়: '+e.message}}else{user=null;showAuth()}})}catch(e){console.error(e);mode='local';readLocal();showApp();toast('ক্লাউড সংযোগ হয়নি; স্থানীয় মোড চালু হয়েছে।')}}else{readLocal();showApp()}boot.classList.add('hidden')}
-function showAuth(){$('#app').classList.add('hidden');$('#auth-screen').classList.remove('hidden')}
-function showApp(){$('#auth-screen').classList.add('hidden');$('#app').classList.remove('hidden');$('#profile-name').textContent=user?.email||'দোকান মালিক';$('#profile-mode').textContent=mode==='cloud'?`ক্লাউড • ${currentRole}`:'এই ডিভাইসের লোকাল ডেটা';applyBranding();renderAll()}
-function applyBranding(){const name=data.settings.shop_name||'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার',logo=data.settings.logo_url||'';const b=$('#shop-brand-name');if(b)b.textContent=name;const mark=$('#shop-brand-mark');if(mark)mark.innerHTML=logo?`<img src="${esc(logo)}" alt="দোকানের লোগো">`:'HS';const auth=$('#auth-brand-mark');if(auth)auth.innerHTML=logo?`<img src="${esc(logo)}" alt="দোকানের লোগো">`:'HS';const authName=$('#auth-shop-name');if(authName)authName.textContent=name;}
-async function loadCloud(){const tables=['products','customers','sales','expenses','purchases','settings'];for(const t of tables){const {data:rows,error}=await db.from(t).select('*');if(error){console.error(t,error);continue}if(t==='settings')data.settings=rows?.[0]||data.settings;else data[t]=rows||[]} }
-async function saveRow(table,row){if(mode==='cloud'){const {error}=await db.from(table).upsert(row);if(error)throw error}else{const arr=data[table];const i=arr.findIndex(x=>x.id===row.id);if(i>=0)arr[i]=row;else arr.unshift(row);persist()}}
-async function removeRow(table,rowId){if(mode==='cloud'){const {error}=await db.from(table).delete().eq('id',rowId);if(error)throw error}else{data[table]=data[table].filter(x=>x.id!==rowId);persist()}}
-function renderAll(){renderDashboard();renderPos();renderProducts();renderCustomers();renderPurchases();renderAccounts();renderReports();renderSettings();}
-function nav(p){page=p;document.querySelectorAll('.page').forEach(x=>x.classList.add('hidden'));$('#page-'+p).classList.remove('hidden');document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page===p));$('#page-title').textContent=titles[p];$('#sidebar').classList.remove('open')}
-function sum(a,f){return a.reduce((s,x)=>s+Number(f(x)||0),0)}function stat(label,value,icon,sub=''){return `<article class="stat"><div class="stat-head"><span>${label}</span><span class="stat-icon">${icon}</span></div><strong>${value}</strong><small>${sub}</small></article>`}
-function renderDashboard(){const sales=data.sales.filter(x=>x.date===today()),revenue=sum(sales,x=>x.total),paid=sum(sales,x=>x.paid),due=sum(data.customers,x=>x.due),cost=sum(sales,x=>x.cost),expense=sum(data.expenses.filter(x=>x.date===today()),x=>x.amount);const allSales=sum(data.sales,x=>x.total),allCogs=sum(data.sales,x=>x.cost),allIncome=sum(data.incomes,x=>x.amount),allExpense=sum(data.expenses,x=>x.amount),netProfit=allSales-allCogs+allIncome-allExpense,stockValue=sum(data.products,x=>Number(x.buy_price||0)*Number(x.stock||0)),initialCapital=Number(data.settings.initial_capital||0),investment=initialCapital>0?initialCapital:stockValue,roi=investment>0?netProfit/investment*100:0;const last7=Array.from({length:7},(_,i)=>{let d=new Date();d.setDate(d.getDate()-6+i);let ds=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');return {d:d.toLocaleDateString('bn-BD',{weekday:'short'}),v:sum(data.sales.filter(x=>x.date===ds),x=>x.total)}}),max=Math.max(1,...last7.map(x=>x.v));$('#page-dashboard').innerHTML=`<div class="welcome"><div><h2>আসসালামু আলাইকুম 👋</h2><div class="muted small">আপনার ব্যবসার আজকের সারসংক্ষেপ</div></div><button class="btn ghost" data-action="refresh">↻ রিফ্রেশ</button></div><div class="stats">${stat('আজকের বিক্রয়',money(revenue),'৳','মোট বিক্রয়')}${stat('আজ আদায়',money(paid),'✓','গ্রাহকের কাছ থেকে পাওয়া')}${stat('মোট বাকি',money(due),'◷','সব কাস্টমারের বকেয়া')}${stat('আজকের আনুমানিক লাভ',money(revenue-cost-expense+sum(data.incomes.filter(x=>x.date===today()),x=>x.amount)),'↗','বিক্রয় + অন্যান্য আয় − পণ্যের খরচ − ব্যয়')}</div><div class="grid-2"><div class="panel"><div class="panel-head"><div><h3>বিক্রয়ের প্রবণতা</h3><div class="panel-sub">গত ৭ দিনের বিক্রয়</div></div><span class="pill">শেষ ৭ দিন</span></div><div class="chart">${last7.map(x=>`<div class="bar-col"><div class="bar" title="${money(x.v)}" style="height:${Math.max(3,x.v/max*82)}%"></div><span class="bar-label">${x.d}</span></div>`).join('')}</div></div><div class="panel"><div class="panel-head"><h3>দ্রুত কাজ</h3><span class="panel-sub">Quick actions</span></div><div class="quick-grid"><button class="quick-link" data-page="pos"><b>＋ নতুন বিক্রয়</b><small>POS ক্যাশ মেমো</small></button><button class="quick-link" data-action="new-product"><b>＋ পণ্য যোগ</b><small>নতুন স্টক</small></button><button class="quick-link" data-action="new-customer"><b>♙ কাস্টমার যোগ</b><small>গ্রাহক তথ্য</small></button><button class="quick-link" data-action="new-expense"><b>৳ খরচ লিখুন</b><small>দৈনিক ব্যয়</small></button></div></div></div><div class="roi-panel"><div class="roi-heading"><div><span class="roi-kicker">INVESTMENT PERFORMANCE</span><h3>বিনিয়োগ ও লাভের হার (ROI)</h3><p>দোকানের মূলধন অথবা বর্তমান মজুদ স্টকের ক্রয়মূল্যের বিপরীতে সঞ্চিত লাভ</p></div><span class="roi-icon">◈</span></div><div class="roi-grid"><div class="roi-metric"><small>প্রাথমিক বিনিয়োগ</small><strong>${money(initialCapital)}</strong></div><div class="roi-metric"><small>বর্তমান স্টকের ক্রয়মূল্য</small><strong>${money(stockValue)}</strong></div><div class="roi-metric profit"><small>সর্বমোট আনুমানিক নিট লাভ</small><strong>${money(netProfit)}</strong></div><div class="roi-metric roi-result"><small>সামগ্রিক ROI হার</small><strong>${roi<0?'-':'+'}${Math.abs(roi).toLocaleString('bn-BD',{maximumFractionDigits:1})}%</strong><span>${initialCapital>0?'প্রাথমিক মূলধনের বিপরীতে':'বর্তমান স্টক মূল্যের বিপরীতে'}</span></div></div><div class="roi-foot">হিসাব: (মোট বিক্রয় − বিক্রীত পণ্যের ক্রয়মূল্য + অন্যান্য আয় − পরিচালন ব্যয়) ÷ বিনিয়োগ × ১০০। ${investment>0?'':'ROI দেখাতে সেটিংসে প্রাথমিক বিনিয়োগ লিখুন।'}</div><button class="btn ghost" data-page="settings">বিনিয়োগের পরিমাণ সেট করুন →</button></div><div class="table-card"><div class="table-head"><h3 class="table-title">সাম্প্রতিক বিক্রয়</h3><button class="btn ghost" data-page="reports">সব রিপোর্ট →</button></div>${salesTable(data.sales.slice(0,8))}</div>`}
-function salesTable(rows){return rows.length?`<div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>মেমো</th><th>কাস্টমার</th><th>মোট</th><th>পরিশোধ</th><th>বাকি</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${bnDate(x.date)}</td><td>${esc(x.memo||'—')}</td><td>${esc(x.customer_name||'সাধারণ ক্রেতা')}</td><td>${money(x.total)}</td><td>${money(x.paid)}</td><td><span class="${x.due>0?'pill warn':'pill'}">${money(x.due)}</span></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">এখনো কোনো বিক্রয় নেই। নতুন বিক্রয় দিয়ে শুরু করুন।</div>'}
-function renderPos(){const p=$('#page-pos');p.innerHTML=`<div class="welcome"><div><h2>নতুন বিক্রয় / ক্যাশ মেমো</h2><div class="muted small">পণ্য নির্বাচন করে কার্টে যোগ করুন</div></div><span class="pill">স্টক যাচাই চালু</span></div><div class="grid-2"><div class="panel"><div class="panel-head"><h3>পণ্য নির্বাচন</h3><span class="panel-sub">${data.products.length} টি পণ্য</span></div><div class="field"><input id="pos-search" placeholder="পণ্যের নাম / কোড দিয়ে খুঁজুন…"></div><div id="pos-products" class="quick-grid">${productTiles()}</div></div><div class="panel"><div class="panel-head"><h3>বিক্রয় কার্ট</h3><button class="btn ghost" data-action="clear-cart">খালি করুন</button></div><div id="cart-list">${cartView()}</div><div class="field"><label>কাস্টমার</label><select id="pos-customer"><option value="">সাধারণ ক্রেতা</option>${data.customers.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div><div class="modal-grid"><div class="field"><label>পরিশোধ (৳)</label><input id="pos-paid" type="number" min="0" step="0.01" value="${cart.reduce((s,x)=>s+x.qty*x.price,0)}"></div><div class="field"><label>পেমেন্ট মাধ্যম</label><select id="pos-method"><option>নগদ</option><option>bKash</option><option>Nagad</option><option>ব্যাংক</option></select></div></div><div class="panel-head"><b>সর্বমোট</b><strong id="cart-total">${money(cart.reduce((s,x)=>s+x.qty*x.price,0))}</strong></div><button class="btn primary full" data-action="complete-sale">বিক্রয় সম্পন্ন করুন</button></div></div>`;$('#pos-search').addEventListener('input',e=>$('#pos-products').innerHTML=productTiles(e.target.value));}
-function productTiles(q=''){return data.products.filter(p=>(p.name+' '+(p.sku||'')).toLowerCase().includes(q.toLowerCase())).slice(0,24).map(p=>`<button class="quick-link" data-action="cart-add" data-id="${p.id}" ${p.stock<=0?'disabled':''}><b>${esc(p.name)}</b><small>${money(p.sell_price)} • স্টক ${p.stock}</small></button>`).join('')||'<div class="empty">পণ্য পাওয়া যায়নি। আগে পণ্য যোগ করুন।</div>'}
-function cartView(){return cart.length?cart.map(x=>`<div class="table-head"><div><b>${esc(x.name)}</b><div class="panel-sub">${money(x.price)} × ${x.qty}</div></div><div><button class="icon-btn" data-action="qty-minus" data-id="${x.id}">−</button><button class="icon-btn" data-action="qty-plus" data-id="${x.id}">＋</button><button class="icon-btn" data-action="cart-remove" data-id="${x.id}">×</button></div></div>`).join(''):'<div class="empty">কার্ট খালি। বাম পাশ থেকে পণ্য নির্বাচন করুন।</div>'}
-function renderProducts(){const rows=data.products;$('#page-products').innerHTML=`<div class="welcome"><div><h2>পণ্য ও স্টক ব্যবস্থাপনা</h2><div class="muted small">পণ্য, বিক্রয়মূল্য ও বর্তমান মজুদ</div></div><button class="btn primary" data-action="new-product">＋ পণ্য যোগ</button></div><div class="toolbar"><input class="search" id="product-filter" placeholder="পণ্য খুঁজুন…"><span class="pill">মোট ${rows.length} পণ্য</span><span class="pill warn">কম স্টক ${rows.filter(x=>x.stock<=x.min_stock).length}</span></div><div class="table-card">${rows.length?`<div class="table-wrap"><table><thead><tr><th>পণ্য</th><th>কোড</th><th>ক্রয়মূল্য</th><th>বিক্রয়মূল্য</th><th>স্টক</th><th>অবস্থা</th><th>অ্যাকশন</th></tr></thead><tbody>${rows.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.sku||'—')}</td><td>${money(x.buy_price)}</td><td>${money(x.sell_price)}</td><td>${x.stock}</td><td><span class="pill ${x.stock<=x.min_stock?'warn':''}">${x.stock<=x.min_stock?'স্টক কম':'মজুদ আছে'}</span></td><td><button class="btn ghost" data-action="edit-product" data-id="${x.id}">সম্পাদনা</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">পণ্য যোগ করে ইনভেন্টরি শুরু করুন।</div>'}</div>`;$('#product-filter').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('#page-products tbody tr').forEach(tr=>tr.style.display=tr.textContent.toLowerCase().includes(q)?'':'none')})}
-function renderCustomers(){const due=sum(data.customers,x=>x.due);$('#page-customers').innerHTML=`<div class="welcome"><div><h2>কাস্টমার ও বাকি খাতা</h2><div class="muted small">গ্রাহকের যোগাযোগ ও বকেয়া হিসাব</div></div><button class="btn primary" data-action="new-customer">＋ কাস্টমার যোগ</button></div><div class="stats">${stat('মোট কাস্টমার',data.customers.length,'♙')}${stat('মোট বকেয়া',money(due),'৳')}${stat('বাকি আছে',data.customers.filter(x=>x.due>0).length,'◷')}${stat('বাকি নেই',data.customers.filter(x=>x.due<=0).length,'✓')}</div><div class="table-card"><div class="table-wrap"><table><thead><tr><th>নাম</th><th>মোবাইল</th><th>ঠিকানা</th><th>বকেয়া</th><th>অ্যাকশন</th></tr></thead><tbody>${data.customers.map(c=>`<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.phone||'—')}</td><td>${esc(c.address||'—')}</td><td>${money(c.due)}</td><td><button class="btn ghost" data-action="collect-due" data-id="${c.id}">বাকি আদায়</button></td></tr>`).join('')}</tbody></table></div>${data.customers.length?'':'<div class="empty">কোনো কাস্টমার যোগ করা হয়নি।</div>'}</div>`}
-function renderPurchases(){$('#page-purchases').innerHTML=`<div class="welcome"><div><h2>পণ্য ক্রয় ও স্টক বৃদ্ধি</h2><div class="muted small">সরবরাহকারীর কাছ থেকে পণ্য কেনার রেকর্ড</div></div><button class="btn primary" data-action="new-purchase">＋ ক্রয় এন্ট্রি</button></div><div class="table-card"><div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>পণ্য</th><th>ক্যাটাগরি</th><th>পণ্যের বিবরণ</th><th>পরিমাণ</th><th>একক ক্রয়দর</th><th>মোট খরচ</th><th>সরবরাহকারী</th></tr></thead><tbody>${[...data.purchases].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).map(x=>`<tr><td>${bnDate(x.date)}</td><td>${esc(x.product_name)}</td><td>${esc(x.category||'—')}</td><td>${esc(x.description||'—')}</td><td>${x.qty}</td><td>${money(x.unit_cost)}</td><td>${money(x.total)}</td><td>${esc(x.supplier||'—')}</td></tr>`).join('')}</tbody></table></div>${data.purchases.length?'':'<div class="empty">এখনো ক্রয়ের তথ্য নেই।</div>'}</div>`}
-function renderAccounts(){const expenses=sum(data.expenses,x=>x.amount),sales=sum(data.sales,x=>x.total),paid=sum(data.sales,x=>x.paid),due=sum(data.sales,x=>x.due);$('#page-accounts').innerHTML=`<div class="welcome"><div><h2>আয়-ব্যয় ও হিসাব</h2><div class="muted small">বিক্রয়, আদায়, বাকি ও পরিচালন ব্যয়ের সারাংশ</div></div><div class="toolbar"><button class="btn ghost" data-action="new-income">＋ আয় যোগ</button><button class="btn primary" data-action="new-expense">＋ খরচ যোগ</button></div></div><div class="stats">${stat('মোট বিক্রয়',money(sales),'↗')}${stat('বিক্রয় থেকে আদায়',money(paid),'৳')}${stat('বিক্রয়ের বাকি',money(due),'◷')}${stat('মোট খরচ',money(expenses),'−')}${stat('অতিরিক্ত আয়',money(sum(data.incomes,x=>x.amount)),'＋')}</div><div class="table-card"><div class="table-head"><h3 class="table-title">খরচের খাতা</h3></div><div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>খরচের বিবরণ</th><th>ক্যাটাগরি</th><th>পরিমাণ</th></tr></thead><tbody>${data.expenses.map(x=>`<tr><td>${bnDate(x.date)}</td><td>${esc(x.note)}</td><td>${esc(x.category)}</td><td>${money(x.amount)}</td></tr>`).join('')}</tbody></table></div>${data.expenses.length?'':'<div class="empty">এখনো খরচের এন্ট্রি নেই।</div>'}</div><div class="grid-2"><div class="table-card"><div class="table-head"><h3 class="table-title">অন্যান্য আয়ের খাতা</h3></div><div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>বিবরণ</th><th>ক্যাটাগরি</th><th>পরিমাণ</th></tr></thead><tbody>${data.incomes.map(x=>`<tr><td>${bnDate(x.date)}</td><td>${esc(x.note)}</td><td>${esc(x.category)}</td><td>${money(x.amount)}</td></tr>`).join('')}</tbody></table></div>${data.incomes.length?'':'<div class="empty">অতিরিক্ত আয়ের এন্ট্রি নেই।</div>'}</div><div class="table-card"><div class="table-head"><h3 class="table-title">বাকি আদায়ের খাতা</h3></div><div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>কাস্টমার</th><th>মাধ্যম</th><th>আদায়</th></tr></thead><tbody>${data.due_collections.map(x=>`<tr><td>${bnDate(x.date)}</td><td>${esc(x.customer_name)}</td><td>${esc(x.method||'নগদ')}</td><td>${money(x.amount)}</td></tr>`).join('')}</tbody></table></div>${data.due_collections.length?'':'<div class="empty">আদায়ের রেকর্ড নেই।</div>'}</div></div>`}
-function renderReports(){const rev=sum(data.sales,x=>x.total),cost=sum(data.sales,x=>x.cost),exp=sum(data.expenses,x=>x.amount),otherIncome=sum(data.incomes,x=>x.amount);$('#page-reports').innerHTML=`<div class="welcome"><div><h2>ব্যবসার রিপোর্ট</h2><div class="muted small">সঞ্চিত তথ্যের ভিত্তিতে সারসংক্ষেপ</div></div><button class="btn ghost" data-action="export-csv">↓ CSV ডাউনলোড</button></div><div class="stats">${stat('মোট বিক্রয়',money(rev),'↗')}${stat('বিক্রীত পণ্যের ক্রয়মূল্য',money(cost),'▤')}${stat('পরিচালন ব্যয়',money(exp),'−')}${stat('আনুমানিক নিট লাভ',money(rev-cost-exp+otherIncome),'৳')}</div><div class="panel"><h3>হিসাবের সংজ্ঞা</h3><p class="muted small">আনুমানিক নিট লাভ = বিক্রয়ের মোট মূল্য + অন্যান্য আয় − বিক্রিত পণ্যের সংরক্ষিত ক্রয়মূল্য − রেকর্ডকৃত পরিচালন ব্যয়। কর, মালিকের উত্তোলন, অবচয় বা অন্যান্য সমন্বয় এখানে অন্তর্ভুক্ত নয়।</p></div><div class="table-card"><div class="table-head"><h3 class="table-title">সব বিক্রয়</h3></div>${salesTable(data.sales)}</div>`}
-function renderSettings(){$('#page-settings').innerHTML=`<div class="welcome"><div><h2>দোকান ও সিস্টেম সেটিংস</h2><div class="muted small">দোকানের পরিচিতি, লোগো এবং ডেটা ব্যবস্থাপনা</div></div></div><div class="panel"><form id="settings-form"><div class="logo-setting"><div class="logo-preview" id="logo-preview">${data.settings.logo_url?`<img src="${esc(data.settings.logo_url)}" alt="বর্তমান লোগো">`:'HS'}</div><div class="logo-controls"><b>দোকানের লোগো</b><p class="muted small">PNG, JPG, WEBP • সর্বোচ্চ ২ MB</p><label class="btn ghost">লোগো আপলোড / পরিবর্তন<input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp" hidden></label><button type="button" class="btn ghost" id="remove-logo">লোগো সরান</button></div></div><div class="modal-grid"><div class="field"><label>দোকানের নাম</label><input name="shop_name" required value="${esc(data.settings.shop_name||'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার')}"></div><div class="field"><label>মোবাইল</label><input name="phone" value="${esc(data.settings.phone||'')}"></div></div><div class="field"><label>ঠিকানা</label><input name="address" value="${esc(data.settings.address||'')}"></div><div class="field"><label>দোকানের প্রাথমিক বিনিয়োগ / মূলধন (৳)</label><input name="initial_capital" type="number" min="0" step="0.01" value="${Number(data.settings.initial_capital||0)}" placeholder="যেমন: ২০০০০০"><small class="muted">এটি ROI হিসাবের ভিত্তি হবে। ০ রাখলে বর্তমান স্টকের ক্রয়মূল্য ব্যবহার হবে।</small></div><button class="btn primary">সেটিংস সেভ করুন</button></form></div><div class="panel" style="margin-top:14px"><h3>ডেটা ও ব্যাকআপ</h3><p class="muted small">${mode==='cloud'?'আপনার ডেটা Supabase-এ সংরক্ষিত হচ্ছে। নিয়মিত ব্যাকআপ ডাউনলোড করুন।':'এই ডিভাইসের ব্রাউজারে ডেটা রাখা হচ্ছে। ব্রাউজার ডেটা মুছলে তথ্য হারাতে পারে।'}</p><div class="toolbar"><button class="btn ghost" data-action="backup">JSON ব্যাকআপ</button><label class="btn ghost">ব্যাকআপ ইমপোর্ট<input type="file" id="import-file" accept="application/json" hidden></label></div></div>`;let pendingLogo=data.settings.logo_url||'';$('#logo-file').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>2*1024*1024){toast('PNG/JPG/WEBP ছবি দিন; সর্বোচ্চ ২ MB।');e.target.value='';return}try{if(mode==='cloud'){if(!orgId)throw Error('দোকানের অ্যাকাউন্ট পাওয়া যায়নি');const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg',path=`${orgId}/logo-${Date.now()}.${ext}`;const {error}=await db.storage.from('shop-logos').upload(path,file,{upsert:true,contentType:file.type,cacheControl:'3600'});if(error)throw error;pendingLogo=db.storage.from('shop-logos').getPublicUrl(path).data.publicUrl}else{pendingLogo=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}$('#logo-preview').innerHTML=`<img src="${esc(pendingLogo)}" alt="নতুন লোগো">`;toast('লোগো প্রস্তুত। সেটিংস সেভ করুন।')}catch(err){toast('লোগো আপলোড হয়নি: '+err.message)}});$('#remove-logo').addEventListener('click',()=>{pendingLogo='';$('#logo-preview').textContent='HS'});$('#settings-form').addEventListener('submit',async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));const next={...data.settings,...f,shop_name:f.shop_name.trim(),initial_capital:Math.max(0,Number(f.initial_capital||0)),logo_url:pendingLogo};try{if(mode==='cloud'){const {error}=await db.from('shop_settings').upsert({org_id:orgId,...next},{onConflict:'org_id'});if(error)throw error}else{data.settings=next;persist()}data.settings=next;applyBranding();toast('দোকানের তথ্য ও লোগো সেভ হয়েছে।')}catch(err){toast('ক্লাউডে সেভ হয়নি: '+err.message)}});$('#import-file').addEventListener('change',importBackup)}
-function modal(title,body){$('#modal-root').innerHTML=`<div class="modal-backdrop" data-action="modal-close"><div class="modal" onclick="event.stopPropagation()"><h2>${title}</h2>${body}<div class="modal-actions"><button class="btn ghost" data-action="modal-close">বাতিল</button></div></div></div>`}
-function closeModal(){$('#modal-root').innerHTML=''}
-function productForm(p={}){modal(p.id?'পণ্য সম্পাদনা':'নতুন পণ্য যোগ',`<form id="entity-form"><div class="field"><label>পণ্যের নাম *</label><input name="name" required value="${esc(p.name||'')}"></div><div class="modal-grid"><div class="field"><label>পণ্য কোড / SKU</label><input name="sku" value="${esc(p.sku||'')}"></div><div class="field"><label>ক্যাটাগরি</label><input name="category" value="${esc(p.category||'')}"></div><div class="field"><label>ক্রয়মূল্য (৳) *</label><input name="buy_price" type="number" min="0" step=".01" required value="${p.buy_price||0}"></div><div class="field"><label>বিক্রয়মূল্য (৳) *</label><input name="sell_price" type="number" min="0" step=".01" required value="${p.sell_price||0}"></div><div class="field"><label>বর্তমান স্টক</label><input name="stock" type="number" min="0" step="1" value="${p.stock||0}" ${p.id?'readonly':''}></div><div class="field"><label>সর্বনিম্ন স্টক সতর্কতা</label><input name="min_stock" type="number" min="0" value="${p.min_stock??5}"></div></div><button class="btn primary full">সেভ করুন</button></form>`);$('#entity-form').addEventListener('submit',async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));const row={...p,...f,id:p.id||id(),buy_price:+f.buy_price,sell_price:+f.sell_price,stock:+(p.id?p.stock:f.stock),min_stock:+f.min_stock,org_id:orgId||null};try{await saveRow('products',row);closeModal();renderAll();toast('পণ্য সেভ হয়েছে।')}catch(err){toast('সেভ করা যায়নি: '+err.message)}})}
-function customerForm(){modal('নতুন কাস্টমার',`<form id="entity-form"><div class="field"><label>কাস্টমারের নাম *</label><input name="name" required></div><div class="modal-grid"><div class="field"><label>মোবাইল</label><input name="phone" inputmode="tel"></div><div class="field"><label>প্রাথমিক বকেয়া (৳)</label><input name="due" type="number" min="0" step=".01" value="0"></div></div><div class="field"><label>ঠিকানা</label><input name="address"></div><button class="btn primary full">কাস্টমার সেভ</button></form>`);$('#entity-form').addEventListener('submit',async e=>{e.preventDefault();let f=Object.fromEntries(new FormData(e.target));let row={id:id(),...f,due:+f.due,org_id:orgId||null};try{await saveRow('customers',row);closeModal();renderAll();toast('কাস্টমার যোগ হয়েছে।')}catch(err){toast(err.message)}})}
-function expenseForm(){modal('নতুন খরচ এন্ট্রি',`<form id="entity-form"><div class="field"><label>বিবরণ *</label><input name="note" required placeholder="যেমন: দোকান ভাড়া"></div><div class="modal-grid"><div class="field"><label>ক্যাটাগরি</label><select name="category"><option>দোকান ভাড়া</option><option>বিদ্যুৎ বিল</option><option>পরিবহন</option><option>বেতন</option><option>অন্যান্য</option></select></div><div class="field"><label>তারিখ</label><input name="date" type="date" value="${today()}"></div></div><div class="field"><label>পরিমাণ (৳) *</label><input name="amount" type="number" min=".01" step=".01" required></div><button class="btn primary full">খরচ সেভ করুন</button></form>`);$('#entity-form').addEventListener('submit',async e=>{e.preventDefault();let f=Object.fromEntries(new FormData(e.target));let row={id:id(),...f,amount:+f.amount,org_id:orgId||null};try{await saveRow('expenses',row);closeModal();renderAll();toast('খরচ সেভ হয়েছে।')}catch(err){toast(err.message)}})}
-function incomeForm(){modal('নতুন আয় এন্ট্রি',`<form id="entity-form"><div class="field"><label>আয়ের বিবরণ *</label><input name="note" required placeholder="যেমন: ফটোকপি / অনলাইন আবেদন"></div><div class="modal-grid"><div class="field"><label>ক্যাটাগরি</label><select name="category"><option>ফটোকপি ও প্রিন্ট</option><option>অনলাইন আবেদন ও স্ক্যান</option><option>কম্পিউটার কম্পোজ ও ডিজাইন</option><option>অন্যান্য আয়</option></select></div><div class="field"><label>তারিখ</label><input name="date" type="date" value="${today()}"></div></div><div class="field"><label>পরিমাণ (৳) *</label><input name="amount" type="number" min=".01" step=".01" required></div><button class="btn primary full">আয় সেভ করুন</button></form>`);$('#entity-form').addEventListener('submit',async e=>{e.preventDefault();let f=Object.fromEntries(new FormData(e.target));let row={id:id(),...f,amount:+f.amount,org_id:orgId||null};try{await saveRow('incomes',row);closeModal();renderAll();toast('আয় সেভ হয়েছে।')}catch(err){toast(err.message)}})}
-function purchaseForm(){modal('পণ্য ক্রয় এন্ট্রি',`<form id="entity-form"><div class="field"><label>পণ্য *</label><select name="product_id" id="purchase-product" required><option value="">পণ্য নির্বাচন</option>${data.products.map(p=>`<option value="${p.id}">${esc(p.name)} — ${money(p.buy_price)}</option>`).join('')}</select></div><div class="modal-grid"><div class="field"><label>পণ্যের ক্যাটাগরি *</label><input name="category" id="purchase-category" required list="purchase-categories" placeholder="যেমন: স্টেশনারি"><datalist id="purchase-categories">${[...new Set(data.products.map(p=>p.category).filter(Boolean))].map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist></div><div class="field"><label>পরিমাণ *</label><input name="qty" type="number" min="1" step="1" required></div></div><div class="field"><label>পণ্যের বিবরণ</label><textarea name="description" rows="2" placeholder="পণ্যের ধরন, ব্র্যান্ড, সাইজ বা অতিরিক্ত তথ্য লিখুন"></textarea></div><div class="modal-grid"><div class="field"><label>প্রতি পিস ক্রয়মূল্য (৳) *</label><input name="unit_cost" type="number" min="0" step=".01" required></div><div class="field"><label>সরবরাহকারী</label><input name="supplier" placeholder="সরবরাহকারীর নাম"></div></div><div class="field"><label>ক্রয়ের তারিখ</label><input name="date" type="date" value="${today()}" required></div><button class="btn primary full">ক্রয় সেভ ও স্টক বৃদ্ধি</button></form>`);const form=$('#entity-form'),productSelect=$('#purchase-product'),categoryInput=$('#purchase-category'),costInput=form.elements.unit_cost;productSelect.addEventListener('change',()=>{const p=data.products.find(x=>x.id===productSelect.value);if(p){if(!categoryInput.value)categoryInput.value=p.category||'';if(!costInput.value)costInput.value=p.buy_price||0}});form.addEventListener('submit',async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(form)),p=data.products.find(x=>x.id===f.product_id),qty=Number(f.qty),cost=Number(f.unit_cost);if(!p||!Number.isInteger(qty)||qty<=0||!Number.isFinite(cost)||cost<0)return toast('সঠিক পণ্য, পরিমাণ ও ক্রয়মূল্য দিন।');const purchase={id:id(),date:f.date||today(),product_id:p.id,product_name:p.name,category:f.category.trim(),description:f.description.trim(),qty,unit_cost:cost,total:qty*cost,supplier:f.supplier.trim(),org_id:orgId||null};try{if(mode==='cloud'){const {error}=await db.rpc('record_purchase',{p_purchase:purchase});if(error)throw error;await loadCloud()}else{data.purchases.unshift(purchase);data.products=data.products.map(x=>x.id===p.id?{...x,stock:Number(x.stock||0)+qty}:x);persist()}closeModal();renderAll();toast('ক্রয় রেকর্ড হয়েছে; স্টক বেড়েছে।')}catch(err){toast('ক্রয় সেভ হয়নি: '+err.message)}})}
-async function completeSale(){if(!cart.length)return toast('কার্টে পণ্য যোগ করুন।');for(const c of cart){const p=data.products.find(x=>x.id===c.id);if(!p||p.stock<c.qty)return toast(`${c.name}: পর্যাপ্ত স্টক নেই।`)}const total=cart.reduce((s,x)=>s+x.qty*x.price,0),paid=+($('#pos-paid')?.value||0);if(paid<0||paid>total)return toast('পরিশোধের পরিমাণ মোট বিলের বেশি বা ঋণাত্মক হতে পারে না।');const customerId=$('#pos-customer')?.value||null,customer=data.customers.find(x=>x.id===customerId);const sale={id:id(),memo:'HS-'+Date.now().toString().slice(-7),date:today(),customer_id:customerId,customer_name:customer?.name||'সাধারণ ক্রেতা',items:cart.map(x=>({...x})),total,paid,due:total-paid,cost:cart.reduce((s,x)=>s+x.qty*x.buy_price,0),payment_method:$('#pos-method')?.value||'নগদ',org_id:orgId||null};try{if(mode==='cloud'){const {error}=await db.rpc('complete_sale',{p_sale:sale});if(error)throw error;await loadCloud()}else{await saveRow('sales',sale);for(const c of cart){const p=data.products.find(x=>x.id===c.id);await saveRow('products',{...p,stock:p.stock-c.qty})}if(customer&&sale.due>0)await saveRow('customers',{...customer,due:+customer.due+sale.due})}cart=[];renderAll();nav('pos');toast('বিক্রয় সম্পন্ন হয়েছে। মেমো: '+sale.memo)}catch(e){toast('বিক্রয় সম্পন্ন হয়নি: '+e.message)}}
-async function collectDue(cid){const c=data.customers.find(x=>x.id===cid);if(!c)return;modal('বাকি আদায় — '+esc(c.name),`<p class="muted small">বর্তমান বকেয়া: <b>${money(c.due)}</b></p><form id="entity-form"><div class="field"><label>আদায়ের পরিমাণ (৳)</label><input name="amount" type="number" min=".01" max="${c.due}" step=".01" required></div><button class="btn primary full">আদায় সেভ করুন</button></form>`);$('#entity-form').addEventListener('submit',async e=>{e.preventDefault();let a=+new FormData(e.target).get('amount');if(a<=0||a>c.due)return toast('আদায়ের পরিমাণ বকেয়ার মধ্যে হতে হবে।');try{const rec={id:id(),customer_id:c.id,customer_name:c.name,date:today(),amount:a,method:'নগদ',org_id:orgId||null};if(mode==='cloud'){const {error}=await db.rpc('collect_customer_due',{p_customer_id:c.id,p_amount:a,p_method:'নগদ'});if(error)throw error;await loadCloud()}else{await saveRow('customers',{...c,due:c.due-a});await saveRow('due_collections',rec)}closeModal();renderAll();toast('বাকি আদায় রেকর্ড হয়েছে।')}catch(err){toast(err.message)}})}
-let orgId=null;
-document.addEventListener('click',async e=>{const p=e.target.closest('[data-page]');if(p){nav(p.dataset.page);return}const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,oid=b.dataset.id;if(a==='modal-close')closeModal();if(a==='refresh'){if(mode==='cloud')await loadCloud();renderAll();toast('তথ্য রিফ্রেশ হয়েছে।')}if(a==='new-product')productForm();if(a==='edit-product')productForm(data.products.find(x=>x.id===oid));if(a==='new-customer')customerForm();if(a==='new-expense')expenseForm();if(a==='new-income')incomeForm();if(a==='new-purchase')purchaseForm();if(a==='cart-add'){const p=data.products.find(x=>x.id===oid),c=cart.find(x=>x.id===oid);if(p&&p.stock>(c?.qty||0)){if(c)c.qty++;else cart.push({id:p.id,name:p.name,price:+p.sell_price,buy_price:+p.buy_price,qty:1});renderPos()}else toast('পর্যাপ্ত স্টক নেই।')}if(a==='cart-remove'){cart=cart.filter(x=>x.id!==oid);renderPos()}if(a==='qty-plus'||a==='qty-minus'){let c=cart.find(x=>x.id===oid),p=data.products.find(x=>x.id===oid);if(c){if(a==='qty-plus'&&c.qty<p.stock)c.qty++;else if(a==='qty-plus')toast('স্টক শেষ।');else c.qty--;if(c.qty<=0)cart=cart.filter(x=>x.id!==oid);renderPos()}}if(a==='clear-cart'){cart=[];renderPos()}if(a==='complete-sale')completeSale();if(a==='collect-due')collectDue(oid);if(a==='backup'||a==='backup-btn')downloadBackup();if(a==='export-csv')downloadCSV();});
-function downloadBackup(){const blob=new Blob([JSON.stringify({version:1,exported_at:new Date().toISOString(),data},null,2)],{type:'application/json'});download(blob,'humayun-smart-shop-backup-'+today()+'.json');toast('ব্যাকআপ ডাউনলোড শুরু হয়েছে।')}
-function downloadCSV(){const rows=[['date','memo','customer','total','paid','due'],...data.sales.map(x=>[x.date,x.memo,x.customer_name,x.total,x.paid,x.due])];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');download(new Blob([csv],{type:'text/csv;charset=utf-8'}),'sales-report-'+today()+'.csv')}
-function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
-function convertLegacyBackup(d){const pm=new Map(),cm=new Map();const products=(d.products||[]).map(p=>{const nid=id();pm.set(String(p.id),nid);return{id:nid,name:p.name||'নামহীন পণ্য',sku:p.sku||'',category:p.category||'',buy_price:+(p.buy_price??p.buyPrice??0),sell_price:+(p.sell_price??p.sellPrice??0),stock:Math.max(0,Math.floor(+(p.stock||0))),min_stock:+(p.min_stock??p.minStock??5)}});const customers=(d.customers||[]).map(c=>{const nid=id();cm.set(String(c.id),nid);return{id:nid,name:c.name||'নামহীন কাস্টমার',phone:c.phone||'',address:c.address||'',due:Math.max(0,+(c.due??c.totalDue??0))}});const sales=[],expenses=[],incomes=[],due_collections=[],purchases=[],legacy_history=[];for(const t of (d.transactions||[])){if(t.type==='sale'){const items=(t.items||[]).map(i=>({id:pm.get(String(i.productId||i.id))||'',name:i.name||i.productName||'পণ্য',qty:+i.qty||0,price:+(i.sellPrice??i.price??0),buy_price:+(i.buyPrice??i.buy_price??0)}));sales.push({id:id(),memo:t.id||'LEGACY',date:t.date||today(),customer_id:cm.get(String(t.customerId))||null,customer_name:t.customerName||'সাধারণ ক্রেতা',items,total:Math.max(0,Number(t.netTotal??t.total??0)||0),paid:Math.max(0,Math.min(Number(t.netTotal??t.total??0)||0,Number(t.paidAmount??t.paid??0)||0)),due:Math.max(0,(Number(t.netTotal??t.total??0)||0)-Math.max(0,Math.min(Number(t.netTotal??t.total??0)||0,Number(t.paidAmount??t.paid??0)||0))),cost:Math.max(0,Number(t.totalCost??0)||0),payment_method:t.method||'নগদ'})}else if(t.type==='expense'){expenses.push({id:id(),date:t.date||today(),note:t.description||t.category||'পুরোনো খরচ',category:t.category||'অন্যান্য',amount:+t.amount||0})}else if(t.type==='purchase'){purchases.push({id:id(),date:t.date||today(),product_id:pm.get(String(t.productId))||null,product_name:products.find(p=>p.id===pm.get(String(t.productId)))?.name||'পুরোনো পণ্য',qty:+t.qty||1,unit_cost:(+t.amount||0)/(+t.qty||1),total:+t.amount||0,supplier:'পুরোনো রেকর্ড'})}else if(t.type==='income'){incomes.push({id:id(),date:t.date||today(),note:t.description||t.category||'পুরোনো আয়',category:t.category||'অন্যান্য আয়',amount:+t.amount||0})}else if(t.type==='due_collection'){due_collections.push({id:id(),customer_id:cm.get(String(t.customerId))||null,customer_name:t.customerName||'',date:t.date||today(),amount:+t.amount||0,method:t.method||'নগদ'})}else{legacy_history.push({id:id(),payload:t})}}return{products,customers,sales,expenses:expenses.filter(x=>x.amount>0),incomes:incomes.filter(x=>x.amount>0),due_collections:due_collections.filter(x=>x.amount>0),purchases:purchases.filter(x=>x.qty>0),legacy_history,settings:{shop_name:d.shop?.name||'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার',phone:d.shop?.phone||'',address:d.shop?.address||''}}}
-async function importBackup(e){const f=e.target.files[0];if(!f)return;try{const parsed=JSON.parse(await f.text()),d=parsed.data||parsed;if(!Array.isArray(d.products)||!Array.isArray(d.customers)||(!Array.isArray(d.sales)&&!Array.isArray(d.transactions)))throw Error('ব্যাকআপ ফরম্যাট সঠিক নয়');if(!confirm('বর্তমান ডেটার সঙ্গে ব্যাকআপের তথ্য যোগ হবে। একই ব্যাকআপ একাধিকবার ইমপোর্ট করবেন না। এগোবেন?'))return;const converted=convertLegacyBackup(d);if(mode==='cloud'){for(const table of ['products','customers','sales','expenses','incomes','due_collections','purchases']){const rows=converted[table].map(r=>({...r,org_id:orgId}));if(rows.length){const {error}=await db.from(table).upsert(rows);if(error)throw error}}const history=converted.legacy_history.map(r=>({...r,org_id:orgId}));if(history.length){const {error}=await db.from('legacy_history').upsert(history);if(error)throw error}const {error:se}=await db.from('shop_settings').upsert({org_id:orgId,...converted.settings});if(se)throw se;await loadCloud()}else{data=converted;persist()}renderAll();toast('পুরোনো ব্যাকআপ নতুন ফরম্যাটে ইমপোর্ট হয়েছে।')}catch(err){toast('ইমপোর্ট ব্যর্থ: '+err.message)}}
-$('#navigation').addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(b)nav(b.dataset.page)});$('#menu-btn').onclick=()=>$('#sidebar').classList.add('open');$('#sidebar-close').onclick=()=>$('#sidebar').classList.remove('open');$('#quick-sale-btn').onclick=()=>nav('pos');$('#backup-btn').onclick=downloadBackup;$('#logout-btn').onclick=async()=>{if(mode==='cloud')await db.auth.signOut();else toast('লোকাল মোডে লগইন নেই।')};$('#login-form').addEventListener('submit',async e=>{e.preventDefault();if(!db)return;const {error}=await db.auth.signInWithPassword({email:$('#login-email').value,password:$('#login-password').value});if(error)$('#auth-note').textContent='লগইন ব্যর্থ: '+error.message});
-// Supabase tenant profile is resolved after authentication.
-async function resolveOrg(){if(!db||!user)return;const {data:p,error}=await db.from('profiles').select('org_id,display_name,role').eq('user_id',user.id).single();if(error)throw error;orgId=p.org_id;currentRole=p.role||'owner';if(p.display_name)$('#profile-name').textContent=p.display_name}
-const oldLoadCloud=loadCloud;loadCloud=async function(){await resolveOrg();for(const t of ['products','customers','sales','expenses','incomes','due_collections','purchases','legacy_history']){const {data:rows,error}=await db.from(t).select('*').eq('org_id',orgId);if(error)throw error;data[t]=rows||[]}const {data:s}=await db.from('shop_settings').select('*').eq('org_id',orgId).maybeSingle();if(s)data.settings=s};
-const oldSaveRow=saveRow;saveRow=async function(table,row){if(mode==='cloud'){const payload={...row,org_id:orgId};const {error}=await db.from(table).upsert(payload);if(error)throw error}else oldSaveRow(table,row)};
+const $ = s => document.querySelector(s);
+const money = n => '৳ ' + Number(n || 0).toLocaleString('bn-BD', { maximumFractionDigits: 2 });
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const bnDate = d => {
+  if (!d) return '—';
+  const dt = new Date(String(d).slice(0, 10) + 'T00:00:00');
+  return isNaN(dt) ? String(d) : dt.toLocaleDateString('bn-BD', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+const cfg = window.APP_CONFIG || {};
+let db = null, user = null, currentRole = 'owner', mode = 'local', page = 'dashboard', orgId = null, cart = [];
+let data = {
+  products: [],
+  customers: [],
+  sales: [],
+  expenses: [],
+  incomes: [],
+  due_collections: [],
+  purchases: [],
+  jobs: [],
+  legacy_history: [],
+  settings: {
+    shop_name: 'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার',
+    phone: '',
+    address: '',
+    logo_url: '',
+    initial_capital: 0
+  }
+};
+
+const titles = {
+  dashboard: 'ড্যাশবোর্ড',
+  pos: 'বিক্রয় / POS',
+  jobs: 'সার্ভিস / জব খাতা',
+  products: 'পণ্য ও স্টক',
+  customers: 'কাস্টমার ও বাকি',
+  purchases: 'পণ্য ক্রয়',
+  accounts: 'আয়-ব্যয় ও হিসাব',
+  reports: 'রিপোর্ট',
+  settings: 'সেটিংস'
+};
+
+const CLOUD_TABLES = ['products', 'customers', 'sales', 'expenses', 'incomes', 'due_collections', 'purchases', 'jobs', 'legacy_history'];
+
+function esc(v = '') {
+  return String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function toast(t) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = t;
+  $('#toast-root').append(el);
+  setTimeout(() => el.remove(), 3200);
+}
+function id() {
+  return crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
+}
+function sum(a, f) {
+  return (a || []).reduce((s, x) => s + Number(f(x) || 0), 0);
+}
+function stat(label, value, icon, sub = '') {
+  return `<article class="stat"><div class="stat-head"><span>${label}</span><span class="stat-icon">${icon}</span></div><strong>${value}</strong><small>${sub}</small></article>`;
+}
+function cleanPhone(p = '') {
+  const digits = String(p).replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('880')) return digits;
+  if (digits.startsWith('01') && digits.length === 11) return '88' + digits;
+  return digits;
+}
+function waLink(phone, msg) {
+  const clean = cleanPhone(phone);
+  if (!clean) return '';
+  return `https://wa.me/${clean}?text=${encodeURIComponent(msg)}`;
+}
+
+function persist() {
+  if (mode === 'local') localStorage.setItem('humayun_erp_v1', JSON.stringify(data));
+}
+function readLocal() {
+  try {
+    const v = JSON.parse(localStorage.getItem('humayun_erp_v1') || 'null');
+    if (v) data = { ...data, ...v, settings: { ...data.settings, ...(v.settings || {}) } };
+  } catch (e) {
+    toast('লোকাল ডেটা পড়া যায়নি; ব্যাকআপ ফাইল পরীক্ষা করুন।');
+  }
+}
+
+async function resolveOrg() {
+  if (!db || !user) return;
+  const { data: p, error } = await db.from('profiles').select('org_id,display_name,role').eq('user_id', user.id).single();
+  if (error) throw error;
+  orgId = p.org_id;
+  currentRole = p.role || 'owner';
+  if (p.display_name) $('#profile-name').textContent = p.display_name;
+}
+
+async function loadCloud() {
+  await resolveOrg();
+  for (const t of CLOUD_TABLES) {
+    const { data: rows, error } = await db.from(t).select('*').eq('org_id', orgId);
+    if (error) {
+      if (t === 'jobs' || t === 'legacy_history') {
+        data[t] = data[t] || [];
+        continue;
+      }
+      throw error;
+    }
+    data[t] = rows || [];
+  }
+  const { data: s } = await db.from('shop_settings').select('*').eq('org_id', orgId).maybeSingle();
+  if (s) data.settings = { ...data.settings, ...s };
+}
+
+async function saveRow(table, row) {
+  const payload = mode === 'cloud' ? { ...row, org_id: orgId } : row;
+  if (mode === 'cloud') {
+    const { error } = await db.from(table).upsert(payload);
+    if (error) throw error;
+  } else {
+    data[table] = data[table] || [];
+    const i = data[table].findIndex(x => x.id === payload.id);
+    if (i >= 0) data[table][i] = payload;
+    else data[table].unshift(payload);
+    persist();
+  }
+}
+
+async function removeRow(table, rowId) {
+  if (mode === 'cloud') {
+    const { error } = await db.from(table).delete().eq('id', rowId);
+    if (error) throw error;
+  } else {
+    data[table] = (data[table] || []).filter(x => x.id !== rowId);
+    persist();
+  }
+}
+
+async function init() {
+  const boot = $('#boot');
+  $('#year').textContent = new Date().getFullYear();
+  $('#today-date').textContent = bnDate(today());
+  $('#date-label').textContent = new Date().toLocaleDateString('bn-BD', { weekday: 'long' });
+
+  if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
+    try {
+      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+      db = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+      mode = 'cloud';
+      $('#connection-label').textContent = 'ক্লাউড সংযুক্ত';
+      $('#auth-note').textContent = 'আপনার Supabase অ্যাকাউন্টের ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।';
+
+      const { data: s } = await db.auth.getSession();
+      if (s.session) {
+        user = s.session.user;
+        try {
+          await loadCloud();
+          showApp();
+        } catch (e) {
+          console.error(e);
+          showAuth();
+          $('#auth-note').textContent = 'অ্যাকাউন্ট/ডেটাবেস সেটআপ অসম্পূর্ণ: ' + e.message;
+        }
+      } else {
+        showAuth();
+      }
+
+      db.auth.onAuthStateChange(async (_e, sess) => {
+        if (sess) {
+          user = sess.user;
+          try {
+            await loadCloud();
+            showApp();
+          } catch (e) {
+            console.error(e);
+            showAuth();
+            $('#auth-note').textContent = 'ডেটাবেস প্রস্তুত নয়: ' + e.message;
+          }
+        } else {
+          user = null;
+          orgId = null;
+          showAuth();
+        }
+      });
+    } catch (e) {
+      console.error(e);
+      mode = 'local';
+      $('#connection-label').textContent = 'লোকাল মোড';
+      readLocal();
+      showApp();
+      toast('ক্লাউড সংযোগ হয়নি; স্থানীয় মোড চালু হয়েছে।');
+    }
+  } else {
+    readLocal();
+    showApp();
+  }
+  boot.classList.add('hidden');
+}
+
+function showAuth() {
+  $('#app').classList.add('hidden');
+  $('#auth-screen').classList.remove('hidden');
+}
+function showApp() {
+  $('#auth-screen').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  $('#profile-name').textContent = user?.email || 'দোকান মালিক';
+  $('#profile-mode').textContent = mode === 'cloud' ? `ক্লাউড • ${currentRole}` : 'এই ডিভাইসের লোকাল ডেটা';
+  applyBranding();
+  renderAll();
+}
+function applyBranding() {
+  const name = data.settings.shop_name || 'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার';
+  const logo = data.settings.logo_url || '';
+  const b = $('#shop-brand-name'); if (b) b.textContent = name;
+  const mark = $('#shop-brand-mark'); if (mark) mark.innerHTML = logo ? `<img src="${esc(logo)}" alt="দোকানের লোগো">` : 'HS';
+  const auth = $('#auth-brand-mark'); if (auth) auth.innerHTML = logo ? `<img src="${esc(logo)}" alt="দোকানের লোগো">` : 'HS';
+  const authName = $('#auth-shop-name'); if (authName) authName.textContent = name;
+}
+
+function sortedSales() {
+  return [...(data.sales || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.memo || '').localeCompare(String(a.memo || '')));
+}
+
+function renderAll() {
+  renderDashboard();
+  renderPos();
+  renderJobs();
+  renderProducts();
+  renderCustomers();
+  renderPurchases();
+  renderAccounts();
+  renderReports();
+  renderSettings();
+}
+
+function nav(p) {
+  page = p;
+  document.querySelectorAll('.page').forEach(x => x.classList.add('hidden'));
+  $('#page-' + p).classList.remove('hidden');
+  document.querySelectorAll('.nav-item').forEach(x => x.classList.toggle('active', x.dataset.page === p));
+  $('#page-title').textContent = titles[p];
+  $('#sidebar').classList.remove('open');
+}
+
+function renderDashboard() {
+  const t = today();
+  const todaySales = (data.sales || []).filter(x => x.date === t);
+  const revenue = sum(todaySales, x => x.total);
+  const paid = sum(todaySales, x => x.paid);
+  const due = sum(data.customers, x => x.due);
+  const cost = sum(todaySales, x => x.cost);
+  const expense = sum((data.expenses || []).filter(x => x.date === t), x => x.amount);
+  const todayIncome = sum((data.incomes || []).filter(x => x.date === t), x => x.amount);
+  const pendingJobs = (data.jobs || []).filter(j => j.status !== 'ডেলিভারি').length;
+
+  const allSales = sum(data.sales, x => x.total);
+  const allCogs = sum(data.sales, x => x.cost);
+  const allIncome = sum(data.incomes, x => x.amount);
+  const allExpense = sum(data.expenses, x => x.amount);
+  const netProfit = allSales - allCogs + allIncome - allExpense;
+
+  const stockValue = sum(data.products, x => Number(x.buy_price || 0) * Number(x.stock || 0));
+  const initialCapital = Number(data.settings.initial_capital || 0);
+  const investment = initialCapital > 0 ? initialCapital : stockValue;
+  const hasRoiBase = investment > 0;
+  const roi = hasRoiBase ? (netProfit / investment) * 100 : 0;
+
+  const last7 = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6 + i);
+    const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return {
+      label: d.toLocaleDateString('bn-BD', { weekday: 'short' }),
+      val: sum((data.sales || []).filter(x => x.date === ds), x => x.total)
+    };
+  });
+  const maxVal = Math.max(1, ...last7.map(x => x.val));
+
+  $('#page-dashboard').innerHTML = `
+    <div class="welcome">
+      <div><h2>আসসালামু আলাইকুম 👋</h2><div class="muted small">আপনার ব্যবসার আজকের সারসংক্ষেপ • চলমান কাজ: ${pendingJobs}টি</div></div>
+      <button class="btn ghost" data-action="refresh">↻ রিফ্রেশ</button>
+    </div>
+    <div class="stats">
+      ${stat('আজকের বিক্রয়', money(revenue), '৳', 'মোট বিক্রয়')}
+      ${stat('আজ আদায়', money(paid), '✓', 'গ্রাহকের কাছ থেকে পাওয়া')}
+      ${stat('মোট বাকি', money(due), '◷', 'সব কাস্টমারের বকেয়া')}
+      ${stat('আজকের আনুমানিক লাভ', money(revenue - cost - expense + todayIncome), '↗', 'বিক্রয় + অন্যান্য আয় − পণ্যের খরচ − ব্যয়')}
+    </div>
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-head"><div><h3>বিক্রয়ের প্রবণতা</h3><div class="panel-sub">গত ৭ দিনের বিক্রয়</div></div><span class="pill">শেষ ৭ দিন</span></div>
+        <div class="chart">
+          ${last7.map(x => `
+            <div class="bar-col">
+              <span class="bar-val">${x.val > 0 ? '৳' + Math.round(x.val) : ''}</span>
+              <div class="bar" title="${money(x.val)}" style="height:${Math.max(4, (x.val / maxVal) * 78)}%"></div>
+              <span class="bar-label">${x.label}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>দ্রুত কাজ</h3><span class="panel-sub">Quick actions</span></div>
+        <div class="quick-grid">
+          <button class="quick-link" data-page="pos"><b>＋ নতুন বিক্রয়</b><small>POS ক্যাশ মেমো</small></button>
+          <button class="quick-link" data-action="new-job"><b>✦ নতুন সার্ভিস / জব</b><small>প্রিন্ট / কম্পোজ / আবেদন</small></button>
+          <button class="quick-link" data-action="new-product"><b>＋ পণ্য যোগ</b><small>নতুন স্টক</small></button>
+          <button class="quick-link" data-action="new-expense"><b>৳ খরচ লিখুন</b><small>দৈনিক ব্যয়</small></button>
+        </div>
+      </div>
+    </div>
+    <div class="roi-panel">
+      <div class="roi-heading">
+        <div><span class="roi-kicker">INVESTMENT PERFORMANCE</span><h3>বিনিয়োগ ও লাভের হার (ROI)</h3><p>দোকানের মূলধন অথবা বর্তমান মজুদ স্টকের ক্রয়মূল্যের বিপরীতে সঞ্চিত লাভ</p></div>
+        <span class="roi-icon">◈</span>
+      </div>
+      <div class="roi-grid">
+        <div class="roi-metric"><small>প্রাথমিক বিনিয়োগ</small><strong>${money(initialCapital)}</strong></div>
+        <div class="roi-metric"><small>বর্তমান স্টকের ক্রয়মূল্য</small><strong>${money(stockValue)}</strong></div>
+        <div class="roi-metric profit"><small>সর্বমোট আনুমানিক নিট লাভ</small><strong>${money(netProfit)}</strong></div>
+        <div class="roi-metric roi-result">
+          <small>সামগ্রিক ROI হার</small>
+          <strong>${hasRoiBase ? (roi < 0 ? '-' : '+') + Math.abs(roi).toLocaleString('bn-BD', { maximumFractionDigits: 1 }) + '%' : 'সেট করুন'}</strong>
+          <span>${initialCapital > 0 ? 'প্রাথমিক মূলধনের বিপরীতে' : (stockValue > 0 ? 'বর্তমান স্টক মূল্যের বিপরীতে' : 'বিনিয়োগ বা স্টক নেই')}</span>
+        </div>
+      </div>
+      <div class="roi-foot">হিসাব: (মোট বিক্রয় − বিক্রীত পণ্যের ক্রয়মূল্য + অন্যান্য আয় − পরিচালন ব্যয়) ÷ বিনিয়োগ × ১০০। ${hasRoiBase ? '' : 'সঠিক ROI দেখতে সেটিংসে প্রাথমিক বিনিয়োগ লিখুন।'}</div>
+      <button class="btn ghost" data-page="settings">বিনিয়োগের পরিমাণ সেট করুন →</button>
+    </div>
+    <div class="table-card">
+      <div class="table-head"><h3 class="table-title">সাম্প্রতিক বিক্রয়</h3><button class="btn ghost" data-page="reports">সব রিপোর্ট →</button></div>
+      ${salesTable(sortedSales().slice(0, 8))}
+    </div>
+  `;
+}
+
+function salesTable(rows) {
+  if (!rows || !rows.length) return '<div class="empty">এখনো কোনো বিক্রয় নেই। নতুন বিক্রয় দিয়ে শুরু করুন।</div>';
+  return `<div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>মেমো</th><th>কাস্টমার</th><th>মাধ্যম</th><th>মোট</th><th>পরিশোধ</th><th>বাকি</th><th>মেমো</th></tr></thead><tbody>${rows.map(x => `
+    <tr>
+      <td>${bnDate(x.date)}</td>
+      <td>${esc(x.memo || '—')}</td>
+      <td>${esc(x.customer_name || 'সাধারণ ক্রেতা')}</td>
+      <td>${esc(x.payment_method || 'নগদ')}</td>
+      <td>${money(x.total)}</td>
+      <td>${money(x.paid)}</td>
+      <td><span class="${x.due > 0 ? 'pill warn' : 'pill'}">${money(x.due)}</span></td>
+      <td><button class="btn ghost" data-action="print-memo" data-id="${x.id}">প্রিন্ট</button></td>
+    </tr>
+  `).join('')}</tbody></table></div>`;
+}
+
+function cartTotalAmount() {
+  return cart.reduce((s, x) => s + Number(x.qty) * Number(x.price), 0);
+}
+
+function renderPos() {
+  const total = cartTotalAmount();
+  $('#page-pos').innerHTML = `
+    <div class="welcome"><div><h2>নতুন বিক্রয় / ক্যাশ মেমো</h2><div class="muted small">পণ্য নির্বাচন করে কার্টে যোগ করুন</div></div><span class="pill">স্টক যাচাই চালু</span></div>
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-head"><h3>পণ্য নির্বাচন</h3><span class="panel-sub">${(data.products || []).length} টি পণ্য</span></div>
+        <div class="field"><input id="pos-search" placeholder="পণ্যের নাম / কোড দিয়ে খুঁজুন…"></div>
+        <div id="pos-products" class="quick-grid">${productTiles()}</div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>বিক্রয় কার্ট</h3><button class="btn ghost" data-action="clear-cart">খালি করুন</button></div>
+        <div id="cart-list">${cartView()}</div>
+        <div class="field"><label>কাস্টমার</label><select id="pos-customer"><option value="">সাধারণ ক্রেতা</option>${(data.customers || []).map(c => `<option value="${c.id}">${esc(c.name)} ${c.due > 0 ? '(বাকি ' + money(c.due) + ')' : ''}</option>`).join('')}</select></div>
+        <div class="modal-grid">
+          <div class="field"><label>পরিশোধ (৳)</label><input id="pos-paid" type="number" min="0" step="0.01" value="${total}"></div>
+          <div class="field"><label>পেমেন্ট মাধ্যম</label><select id="pos-method"><option>নগদ</option><option>bKash</option><option>Nagad</option><option>ব্যাংক</option></select></div>
+        </div>
+        <div class="panel-head"><b>সর্বমোট</b><strong id="cart-total">${money(total)}</strong></div>
+        <div class="panel-sub" id="cart-due-preview" style="margin-bottom:10px">বাকি থাকবে: ${money(0)}</div>
+        <button class="btn primary full" data-action="complete-sale">বিক্রয় সম্পন্ন করুন</button>
+      </div>
+    </div>
+  `;
+  $('#pos-search').addEventListener('input', e => { $('#pos-products').innerHTML = productTiles(e.target.value); });
+  const paidInput = $('#pos-paid');
+  const updateDuePreview = () => {
+    const p = Math.max(0, Number(paidInput.value || 0));
+    const dueVal = Math.max(0, cartTotalAmount() - p);
+    $('#cart-due-preview').textContent = `বাকি থাকবে: ${money(dueVal)}`;
+  };
+  paidInput.addEventListener('input', updateDuePreview);
+}
+
+function productTiles(q = '') {
+  const list = (data.products || []).filter(p => (p.name + ' ' + (p.sku || '')).toLowerCase().includes(q.toLowerCase())).slice(0, 24);
+  if (!list.length) return '<div class="empty">পণ্য পাওয়া যায়নি। আগে পণ্য যোগ করুন।</div>';
+  return list.map(p => `
+    <button class="quick-link" data-action="cart-add" data-id="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>
+      <b>${esc(p.name)}</b>
+      <small>${money(p.sell_price)} • স্টক ${p.stock}</small>
+    </button>
+  `).join('');
+}
+
+function cartView() {
+  if (!cart.length) return '<div class="empty">কার্ট খালি। বাম পাশ থেকে পণ্য নির্বাচন করুন।</div>';
+  return cart.map(x => `
+    <div class="table-head">
+      <div><b>${esc(x.name)}</b><div class="panel-sub">${money(x.price)} × ${x.qty} = ${money(x.price * x.qty)}</div></div>
+      <div>
+        <button class="icon-btn" data-action="qty-minus" data-id="${x.id}">−</button>
+        <button class="icon-btn" data-action="qty-plus" data-id="${x.id}">＋</button>
+        <button class="icon-btn" data-action="cart-remove" data-id="${x.id}">×</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderJobs() {
+  const jobs = [...(data.jobs || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const pendingCount = jobs.filter(j => j.status === 'পেন্ডিং').length;
+  const readyCount = jobs.filter(j => j.status === 'রেডি').length;
+  const dueSum = sum(jobs.filter(j => j.status !== 'ডেলিভারি'), j => Math.max(0, Number(j.total || 0) - Number(j.advance || 0)));
+
+  $('#page-jobs').innerHTML = `
+    <div class="welcome">
+      <div><h2>সার্ভিস ও জব খাতা</h2><div class="muted small">প্রিন্টিং, কম্পোজ, গ্রাফিক ডিজাইন ও অনলাইন আবেদনের কাজের হিসাব</div></div>
+      <button class="btn primary" data-action="new-job">＋ নতুন কাজ যোগ</button>
+    </div>
+    <div class="stats">
+      ${stat('মোট কাজ', jobs.length, '✦')}
+      ${stat('পেন্ডিং কাজ', pendingCount, '◷')}
+      ${stat('রেডি (ডেলিভারির জন্য)', readyCount, '✓')}
+      ${stat('কাজের বকেয়া পাওনা', money(dueSum), '৳')}
+    </div>
+    <div class="table-card">
+      ${jobs.length ? `<div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>কাস্টমার</th><th>কাজের বিবরণ</th><th>মোট</th><th>অগ্রিম</th><th>বাকি</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody>${jobs.map(j => {
+        const jDue = Math.max(0, Number(j.total || 0) - Number(j.advance || 0));
+        const badgeClass = j.status === 'ডেলিভারি' ? 'pill' : (j.status === 'রেডি' ? 'pill warn' : 'pill bad');
+        return `
+          <tr>
+            <td>${bnDate(j.date)}</td>
+            <td><b>${esc(j.customer_name || 'সাধারণ')}</b><div class="panel-sub">${esc(j.phone || '')}</div></td>
+            <td>${esc(j.title || '')} <span class="panel-sub">(${esc(j.service_type || 'সার্ভিস')})</span></td>
+            <td>${money(j.total)}</td>
+            <td>${money(j.advance)}</td>
+            <td>${money(jDue)}</td>
+            <td><span class="${badgeClass}">${esc(j.status || 'পেন্ডিং')}</span></td>
+            <td>
+              ${j.status !== 'ডেলিভারি' ? `<button class="btn ghost" data-action="deliver-job" data-id="${j.id}">ডেলিভারি</button>` : '—'}
+            </td>
+          </tr>
+        `;
+      }).join('')}</tbody></table></div>` : '<div class="empty">এখনো কোনো সার্ভিস বা কাজের এন্ট্রি নেই।</div>'}
+    </div>
+  `;
+}
+
+function jobForm() {
+  modal('নতুন সার্ভিস / জব এন্ট্রি', `
+    <form id="entity-form">
+      <div class="modal-grid">
+        <div class="field"><label>কাস্টমারের নাম *</label><input name="customer_name" required placeholder="যেমন: রাকিবুল ইসলাম"></div>
+        <div class="field"><label>মোবাইল নম্বর</label><input name="phone" inputmode="tel" placeholder="017XXXXXXXX"></div>
+      </div>
+      <div class="modal-grid">
+        <div class="field"><label>সার্ভিসের ধরন</label><select name="service_type"><option>প্রিন্টিং ও ফটোকপি</option><option>কম্পিউটার কম্পোজ</option><option>গ্রাফিক ডিজাইন</option><option>অনলাইন আবেদন</option><option>অন্যান্য</option></select></div>
+        <div class="field"><label>তারিখ</label><input name="date" type="date" value="${today()}" required></div>
+      </div>
+      <div class="field"><label>কাজের বিবরণ *</label><input name="title" required placeholder="যেমন: ২০ পাতা কম্পোজ + কালার প্রিন্ট বা চাকরির ফরম"></div>
+      <div class="modal-grid">
+        <div class="field"><label>মোট চার্জ (৳) *</label><input name="total" type="number" min="0" step="0.01" required value="0"></div>
+        <div class="field"><label>অগ্রিম জমা (৳)</label><input name="advance" type="number" min="0" step="0.01" value="0"></div>
+      </div>
+      <div class="field"><label>অবস্থা</label><select name="status"><option>পেন্ডিং</option><option>রেডি</option></select></div>
+      <button class="btn primary full">কাজ সেভ করুন</button>
+    </form>
+  `);
+
+  $('#entity-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const total = Math.max(0, Number(f.total || 0));
+    const advance = Math.max(0, Math.min(total, Number(f.advance || 0)));
+    const job = {
+      id: id(),
+      date: f.date || today(),
+      customer_name: f.customer_name.trim(),
+      phone: (f.phone || '').trim(),
+      service_type: f.service_type || 'সার্ভিস',
+      title: f.title.trim(),
+      total,
+      advance,
+      status: f.status || 'পেন্ডিং'
+    };
+    try {
+      await saveRow('jobs', job);
+      if (advance > 0) {
+        await saveRow('incomes', {
+          id: id(),
+          date: job.date,
+          note: `জব অগ্রিম: ${job.title} (${job.customer_name})`,
+          category: job.service_type,
+          amount: advance
+        });
+      }
+      closeModal();
+      renderAll();
+      toast('কাজের এন্ট্রি সেভ হয়েছে।');
+    } catch (err) {
+      toast('সেভ করা যায়নি: ' + err.message);
+    }
+  });
+}
+
+async function deliverJob(jobId) {
+  const job = (data.jobs || []).find(j => j.id === jobId);
+  if (!job) return;
+  const remaining = Math.max(0, Number(job.total || 0) - Number(job.advance || 0));
+  try {
+    await saveRow('jobs', { ...job, advance: job.total, status: 'ডেলিভারি' });
+    if (remaining > 0) {
+      await saveRow('incomes', {
+        id: id(),
+        date: today(),
+        note: `জব ডেলিভারি আদায়: ${job.title} (${job.customer_name})`,
+        category: job.service_type || 'সার্ভিস',
+        amount: remaining
+      });
+    }
+    renderAll();
+    toast('কাজ ডেলিভারি সম্পন্ন হয়েছে ও হিসাব আপডেট হয়েছে।');
+  } catch (err) {
+    toast('আপডেট করা যায়নি: ' + err.message);
+  }
+}
+
+function renderProducts() {
+  const rows = data.products || [];
+  $('#page-products').innerHTML = `
+    <div class="welcome"><div><h2>পণ্য ও স্টক ব্যবস্থাপনা</h2><div class="muted small">পণ্য, বিক্রয়মূল্য ও বর্তমান মজুদ</div></div><button class="btn primary" data-action="new-product">＋ পণ্য যোগ</button></div>
+    <div class="toolbar"><input class="search" id="product-filter" placeholder="পণ্য খুঁজুন…"><span class="pill">মোট ${rows.length} পণ্য</span><span class="pill warn">কম স্টক ${rows.filter(x => x.stock <= x.min_stock).length}</span></div>
+    <div class="table-card">${rows.length ? `<div class="table-wrap"><table><thead><tr><th>পণ্য</th><th>কোড</th><th>ক্রয়মূল্য</th><th>বিক্রয়মূল্য</th><th>স্টক</th><th>অবস্থা</th><th>অ্যাকশন</th></tr></thead><tbody>${rows.map(x => `
+      <tr>
+        <td><b>${esc(x.name)}</b></td>
+        <td>${esc(x.sku || '—')}</td>
+        <td>${money(x.buy_price)}</td>
+        <td>${money(x.sell_price)}</td>
+        <td>${x.stock}</td>
+        <td><span class="pill ${x.stock <= x.min_stock ? 'warn' : ''}">${x.stock <= x.min_stock ? 'স্টক কম' : 'মজুদ আছে'}</span></td>
+        <td><button class="btn ghost" data-action="edit-product" data-id="${x.id}">সম্পাদনা</button></td>
+      </tr>
+    `).join('')}</tbody></table></div>` : '<div class="empty">পণ্য যোগ করে ইনভেন্টরি শুরু করুন।</div>'}</div>
+  `;
+  $('#product-filter').addEventListener('input', e => {
+    const q = e.target.value.toLowerCase();
+    document.querySelectorAll('#page-products tbody tr').forEach(tr => {
+      tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+  });
+}
+
+function renderCustomers() {
+  const customers = data.customers || [];
+  const due = sum(customers, x => x.due);
+  const shopName = data.settings.shop_name || 'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার';
+  $('#page-customers').innerHTML = `
+    <div class="welcome"><div><h2>কাস্টমার ও বাকি খাতা</h2><div class="muted small">গ্রাহকের যোগাযোগ ও বকেয়া হিসাব</div></div><button class="btn primary" data-action="new-customer">＋ কাস্টমার যোগ</button></div>
+    <div class="stats">${stat('মোট কাস্টমার', customers.length, '♙')}${stat('মোট বকেয়া', money(due), '৳')}${stat('বাকি আছে', customers.filter(x => x.due > 0).length, '◷')}${stat('বাকি নেই', customers.filter(x => x.due <= 0).length, '✓')}</div>
+    <div class="table-card"><div class="table-wrap"><table><thead><tr><th>নাম</th><th>মোবাইল</th><th>ঠিকানা</th><th>বকেয়া</th><th>অ্যাকশন</th></tr></thead><tbody>${customers.map(c => {
+      const link = c.due > 0 ? waLink(c.phone, `আসসালামু আলাইকুম ${c.name}, ${shopName}-এ আপনার মোট বকেয়া ${money(c.due)}। সুবিধামতো পরিশোধ করার অনুরোধ রইল।`) : '';
+      return `
+        <tr>
+          <td><b>${esc(c.name)}</b></td>
+          <td>${esc(c.phone || '—')}</td>
+          <td>${esc(c.address || '—')}</td>
+          <td>${money(c.due)}</td>
+          <td>
+            <button class="btn ghost" data-action="collect-due" data-id="${c.id}">বাকি আদায়</button>
+            ${link ? `<a class="btn ghost" href="${link}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+          </td>
+        </tr>
+      `;
+    }).join('')}</tbody></table></div>${customers.length ? '' : '<div class="empty">কোনো কাস্টমার যোগ করা হয়নি।</div>'}</div>
+  `;
+}
+
+function renderPurchases() {
+  const list = [...(data.purchases || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  $('#page-purchases').innerHTML = `
+    <div class="welcome"><div><h2>পণ্য ক্রয় ও স্টক বৃদ্ধি</h2><div class="muted small">সরবরাহকারীর কাছ থেকে পণ্য কেনার রেকর্ড</div></div><button class="btn primary" data-action="new-purchase">＋ ক্রয় এন্ট্রি</button></div>
+    <div class="table-card"><div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>পণ্য</th><th>ক্যাটাগরি</th><th>পণ্যের বিবরণ</th><th>পরিমাণ</th><th>একক ক্রয়দর</th><th>মোট খরচ</th><th>সরবরাহকারী</th></tr></thead><tbody>${list.map(x => `
+      <tr><td>${bnDate(x.date)}</td><td>${esc(x.product_name)}</td><td>${esc(x.category || '—')}</td><td>${esc(x.description || '—')}</td><td>${x.qty}</td><td>${money(x.unit_cost)}</td><td>${money(x.total)}</td><td>${esc(x.supplier || '—')}</td></tr>
+    `).join('')}</tbody></table></div>${list.length ? '' : '<div class="empty">এখনো ক্রয়ের তথ্য নেই।</div>'}</div>
+  `;
+}
+
+function renderAccounts() {
+  const expenses = sum(data.expenses, x => x.amount);
+  const sales = sum(data.sales, x => x.total);
+  const paid = sum(data.sales, x => x.paid);
+  const due = sum(data.sales, x => x.due);
+  const otherIncome = sum(data.incomes, x => x.amount);
+
+  const methods = ['নগদ', 'bKash', 'Nagad', 'ব্যাংক'];
+  const methodSummary = methods.map(m => {
+    const sPaid = sum((data.sales || []).filter(x => (x.payment_method || 'নগদ') === m), x => x.paid);
+    const dPaid = sum((data.due_collections || []).filter(x => (x.method || 'নগদ') === m), x => x.amount);
+    return `<span class="pill">${m}: ${money(sPaid + dPaid)}</span>`;
+  }).join(' ');
+
+  $('#page-accounts').innerHTML = `
+    <div class="welcome"><div><h2>আয়-ব্যয় ও হিসাব</h2><div class="muted small">বিক্রয়, আদায়, বাকি ও পরিচালন ব্যয়ের সারাংশ</div></div><div class="toolbar"><button class="btn ghost" data-action="new-income">＋ আয় যোগ</button><button class="btn primary" data-action="new-expense">＋ খরচ যোগ</button></div></div>
+    <div class="stats">${stat('মোট বিক্রয়', money(sales), '↗')}${stat('বিক্রয় থেকে আদায়', money(paid), '৳')}${stat('বিক্রয়ের বাকি', money(due), '◷')}${stat('মোট খরচ', money(expenses), '−')}${stat('অতিরিক্ত আয়', money(otherIncome), '＋')}</div>
+    <div class="panel" style="margin-bottom:14px"><div class="panel-head" style="margin-bottom:8px"><h3>পেমেন্ট মাধ্যম অনুযায়ী মোট আদায়</h3></div><div class="toolbar" style="margin-bottom:0">${methodSummary}</div></div>
+    <div class="table-card"><div class="table-head"><h3 class="table-title">খরচের খাতা</h3></div><div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>খরচের বিবরণ</th><th>ক্যাটাগরি</th><th>পরিমাণ</th></tr></thead><tbody>${(data.expenses || []).map(x => `
+      <tr><td>${bnDate(x.date)}</td><td>${esc(x.note)}</td><td>${esc(x.category)}</td><td>${money(x.amount)}</td></tr>
+    `).join('')}</tbody></table></div>${(data.expenses || []).length ? '' : '<div class="empty">এখনো খরচের এন্ট্রি নেই।</div>'}</div>
+    <div class="grid-2">
+      <div class="table-card"><div class="table-head"><h3 class="table-title">অন্যান্য আয়ের খাতা</h3></div><div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>বিবরণ</th><th>ক্যাটাগরি</th><th>পরিমাণ</th></tr></thead><tbody>${(data.incomes || []).map(x => `
+        <tr><td>${bnDate(x.date)}</td><td>${esc(x.note)}</td><td>${esc(x.category)}</td><td>${money(x.amount)}</td></tr>
+      `).join('')}</tbody></table></div>${(data.incomes || []).length ? '' : '<div class="empty">অতিরিক্ত আয়ের এন্ট্রি নেই।</div>'}</div>
+      <div class="table-card"><div class="table-head"><h3 class="table-title">বাকি আদায়ের খাতা</h3></div><div class="table-wrap"><table><thead><tr><th>তারিখ</th><th>কাস্টমার</th><th>মাধ্যম</th><th>আদায়</th></tr></thead><tbody>${(data.due_collections || []).map(x => `
+        <tr><td>${bnDate(x.date)}</td><td>${esc(x.customer_name)}</td><td>${esc(x.method || 'নগদ')}</td><td>${money(x.amount)}</td></tr>
+      `).join('')}</tbody></table></div>${(data.due_collections || []).length ? '' : '<div class="empty">আদায়ের রেকর্ড নেই।</div>'}</div>
+    </div>
+  `;
+}
+
+function renderReports() {
+  const rev = sum(data.sales, x => x.total);
+  const cost = sum(data.sales, x => x.cost);
+  const exp = sum(data.expenses, x => x.amount);
+  const otherIncome = sum(data.incomes, x => x.amount);
+  $('#page-reports').innerHTML = `
+    <div class="welcome"><div><h2>ব্যবসার রিপোর্ট</h2><div class="muted small">সঞ্চিত তথ্যের ভিত্তিতে সারসংক্ষেপ</div></div><button class="btn ghost" data-action="export-csv">↓ CSV ডাউনলোড</button></div>
+    <div class="stats">${stat('মোট বিক্রয়', money(rev), '↗')}${stat('বিক্রীত পণ্যের ক্রয়মূল্য', money(cost), '▤')}${stat('পরিচালন ব্যয়', money(exp), '−')}${stat('আনুমানিক নিট লাভ', money(rev - cost - exp + otherIncome), '৳')}</div>
+    <div class="panel"><h3>হিসাবের সংজ্ঞা</h3><p class="muted small">আনুমানিক নিট লাভ = বিক্রয়ের মোট মূল্য + অন্যান্য আয় − বিক্রিত পণ্যের সংরক্ষিত ক্রয়মূল্য − রেকর্ডকৃত পরিচালন ব্যয়। কর, মালিকের উত্তোলন, অবচয় বা অন্যান্য সমন্বয় এখানে অন্তর্ভুক্ত নয়।</p></div>
+    <div class="table-card"><div class="table-head"><h3 class="table-title">সব বিক্রয়</h3></div>${salesTable(sortedSales())}</div>
+  `;
+}
+
+function renderSettings() {
+  $('#page-settings').innerHTML = `
+    <div class="welcome"><div><h2>দোকান ও সিস্টেম সেটিংস</h2><div class="muted small">দোকানের পরিচিতি, লোগো এবং ডেটা ব্যবস্থাপনা</div></div></div>
+    <div class="panel"><form id="settings-form">
+      <div class="logo-setting">
+        <div class="logo-preview" id="logo-preview">${data.settings.logo_url ? `<img src="${esc(data.settings.logo_url)}" alt="বর্তমান লোগো">` : 'HS'}</div>
+        <div class="logo-controls"><b>দোকানের লোগো</b><p class="muted small">PNG, JPG, WEBP • সর্বোচ্চ ২ MB</p><label class="btn ghost">লোগো আপলোড / পরিবর্তন<input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp" hidden></label><button type="button" class="btn ghost" id="remove-logo">লোগো সরান</button></div>
+      </div>
+      <div class="modal-grid">
+        <div class="field"><label>দোকানের নাম</label><input name="shop_name" required value="${esc(data.settings.shop_name || 'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার')}"></div>
+        <div class="field"><label>মোবাইল</label><input name="phone" value="${esc(data.settings.phone || '')}"></div>
+      </div>
+      <div class="field"><label>ঠিকানা</label><input name="address" value="${esc(data.settings.address || '')}"></div>
+      <div class="field"><label>দোকানের প্রাথমিক বিনিয়োগ / মূলধন (৳)</label><input name="initial_capital" type="number" min="0" step="0.01" value="${Number(data.settings.initial_capital || 0)}" placeholder="যেমন: ২০০০০০"><small class="muted">এটি ROI হিসাবের ভিত্তি হবে। ০ রাখলে বর্তমান স্টকের ক্রয়মূল্য ব্যবহার হবে।</small></div>
+      <button class="btn primary">সেটিংস সেভ করুন</button>
+    </form></div>
+    <div class="panel" style="margin-top:14px"><h3>ডেটা ও ব্যাকআপ</h3><p class="muted small">${mode === 'cloud' ? 'আপনার ডেটা Supabase-এ সংরক্ষিত হচ্ছে। নিয়মিত ব্যাকআপ ডাউনলোড করুন।' : 'এই ডিভাইসের ব্রাউজারে ডেটা রাখা হচ্ছে। ব্রাউজার ডেটা মুছলে তথ্য হারাতে পারে।'}</p><div class="toolbar"><button class="btn ghost" data-action="backup">JSON ব্যাকআপ</button><label class="btn ghost">ব্যাকআপ ইমপোর্ট<input type="file" id="import-file" accept="application/json" hidden></label></div></div>
+  `;
+
+  let pendingLogo = data.settings.logo_url || '';
+  $('#logo-file').addEventListener('change', async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      toast('PNG/JPG/WEBP ছবি দিন; সর্বোচ্চ ২ MB।');
+      e.target.value = '';
+      return;
+    }
+    try {
+      if (mode === 'cloud') {
+        if (!orgId) throw Error('দোকানের অ্যাকাউন্ট পাওয়া যায়নি');
+        const ext = file.type === 'image/png' ? 'png' : (file.type === 'image/webp' ? 'webp' : 'jpg');
+        const path = `${orgId}/logo-${Date.now()}.${ext}`;
+        const { error } = await db.storage.from('shop-logos').upload(path, file, { upsert: true, contentType: file.type, cacheControl: '3600' });
+        if (error) throw error;
+        pendingLogo = db.storage.from('shop-logos').getPublicUrl(path).data.publicUrl;
+      } else {
+        pendingLogo = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = reject;
+          r.readAsDataURL(file);
+        });
+      }
+      $('#logo-preview').innerHTML = `<img src="${esc(pendingLogo)}" alt="নতুন লোগো">`;
+      toast('লোগো প্রস্তুত। সেটিংস সেভ করুন।');
+    } catch (err) {
+      toast('লোগো আপলোড হয়নি: ' + err.message);
+    }
+  });
+
+  $('#remove-logo').addEventListener('click', () => {
+    pendingLogo = '';
+    $('#logo-preview').textContent = 'HS';
+  });
+
+  $('#settings-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const next = {
+      ...data.settings,
+      ...f,
+      shop_name: f.shop_name.trim(),
+      initial_capital: Math.max(0, Number(f.initial_capital || 0)),
+      logo_url: pendingLogo
+    };
+    try {
+      if (mode === 'cloud') {
+        if (!orgId) throw Error('দোকানের অ্যাকাউন্ট পাওয়া যায়নি');
+        const { error } = await db.from('shop_settings').upsert({ org_id: orgId, ...next }, { onConflict: 'org_id' });
+        if (error) throw error;
+      } else {
+        data.settings = next;
+        persist();
+      }
+      data.settings = next;
+      applyBranding();
+      renderDashboard();
+      toast('দোকানের তথ্য ও লোগো সেভ হয়েছে।');
+    } catch (err) {
+      toast('ক্লাউডে সেভ হয়নি: ' + err.message);
+    }
+  });
+
+  $('#import-file').addEventListener('change', importBackup);
+}
+
+function printMemoModal(saleId) {
+  const s = (data.sales || []).find(x => x.id === saleId);
+  if (!s) return;
+  const itemsHtml = (s.items || []).length
+    ? s.items.map(i => `<tr><td>${esc(i.name)}</td><td>${i.qty}</td><td>${money(i.price)}</td><td>${money(i.qty * i.price)}</td></tr>`).join('')
+    : `<tr><td colspan="4">বিক্রয় বিবরণ</td></tr>`;
+
+  modal('ক্যাশ মেমো প্রিভিউ', `
+    <div id="printable-memo">
+      <div style="text-align:center;border-bottom:1px dashed #cbd3df;padding-bottom:10px;margin-bottom:12px">
+        <b style="font-size:17px">${esc(data.settings.shop_name || 'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার')}</b><br>
+        <small class="muted">${esc(data.settings.address || '')} ${data.settings.phone ? '• ' + esc(data.settings.phone) : ''}</small><br>
+        <small>মেমো: <b>${esc(s.memo || '—')}</b> • তারিখ: ${bnDate(s.date)}</small>
+      </div>
+      <div class="panel-sub" style="margin-bottom:8px">কাস্টমার: <b>${esc(s.customer_name || 'সাধারণ ক্রেতা')}</b> • মাধ্যম: ${esc(s.payment_method || 'নগদ')}</div>
+      <table style="min-width:100%"><thead><tr><th>পণ্য</th><th>পরিমাণ</th><th>দর</th><th>মোট</th></tr></thead><tbody>${itemsHtml}</tbody></table>
+      <div style="margin-top:12px;border-top:1px dashed #cbd3df;padding-top:10px;font-size:13px">
+        <div>মোট বিল: <b>${money(s.total)}</b></div>
+        <div>পরিশোধ: <b>${money(s.paid)}</b></div>
+        <div>বাকি: <b>${money(s.due)}</b></div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn primary" onclick="window.print()">প্রিন্ট করুন</button>
+    </div>
+  `);
+}
+
+function modal(title, body) {
+  $('#modal-root').innerHTML = `<div class="modal-backdrop" data-action="modal-close"><div class="modal" onclick="event.stopPropagation()"><h2>${title}</h2>${body}<div class="modal-actions"><button class="btn ghost" data-action="modal-close">বাতিল</button></div></div></div>`;
+}
+function closeModal() {
+  $('#modal-root').innerHTML = '';
+}
+
+function productForm(p = {}) {
+  modal(p.id ? 'পণ্য সম্পাদনা' : 'নতুন পণ্য যোগ', `
+    <form id="entity-form">
+      <div class="field"><label>পণ্যের নাম *</label><input name="name" required value="${esc(p.name || '')}"></div>
+      <div class="modal-grid">
+        <div class="field"><label>পণ্য কোড / SKU</label><input name="sku" value="${esc(p.sku || '')}"></div>
+        <div class="field"><label>ক্যাটাগরি</label><input name="category" value="${esc(p.category || '')}"></div>
+        <div class="field"><label>ক্রয়মূল্য (৳) *</label><input name="buy_price" type="number" min="0" step=".01" required value="${p.buy_price || 0}"></div>
+        <div class="field"><label>বিক্রয়মূল্য (৳) *</label><input name="sell_price" type="number" min="0" step=".01" required value="${p.sell_price || 0}"></div>
+        <div class="field"><label>বর্তমান স্টক</label><input name="stock" type="number" min="0" step="1" value="${p.stock || 0}" ${p.id ? 'readonly' : ''}></div>
+        <div class="field"><label>সর্বনিম্ন স্টক সতর্কতা</label><input name="min_stock" type="number" min="0" value="${p.min_stock ?? 5}"></div>
+      </div>
+      <button class="btn primary full">সেভ করুন</button>
+    </form>
+  `);
+  $('#entity-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const row = { ...p, ...f, id: p.id || id(), buy_price: +f.buy_price, sell_price: +f.sell_price, stock: +(p.id ? p.stock : f.stock), min_stock: +f.min_stock };
+    try {
+      await saveRow('products', row);
+      closeModal();
+      renderAll();
+      toast('পণ্য সেভ হয়েছে।');
+    } catch (err) {
+      toast('সেভ করা যায়নি: ' + err.message);
+    }
+  });
+}
+
+function customerForm() {
+  modal('নতুন কাস্টমার', `
+    <form id="entity-form">
+      <div class="field"><label>কাস্টমারের নাম *</label><input name="name" required></div>
+      <div class="modal-grid">
+        <div class="field"><label>মোবাইল</label><input name="phone" inputmode="tel"></div>
+        <div class="field"><label>প্রাথমিক বকেয়া (৳)</label><input name="due" type="number" min="0" step=".01" value="0"></div>
+      </div>
+      <div class="field"><label>ঠিকানা</label><input name="address"></div>
+      <button class="btn primary full">কাস্টমার সেভ</button>
+    </form>
+  `);
+  $('#entity-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const row = { id: id(), ...f, due: +f.due };
+    try {
+      await saveRow('customers', row);
+      closeModal();
+      renderAll();
+      toast('কাস্টমার যোগ হয়েছে।');
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+
+function expenseForm() {
+  modal('নতুন খরচ এন্ট্রি', `
+    <form id="entity-form">
+      <div class="field"><label>বিবরণ *</label><input name="note" required placeholder="যেমন: দোকান ভাড়া"></div>
+      <div class="modal-grid">
+        <div class="field"><label>ক্যাটাগরি</label><select name="category"><option>দোকান ভাড়া</option><option>বিদ্যুৎ বিল</option><option>পরিবহন</option><option>বেতন</option><option>অন্যান্য</option></select></div>
+        <div class="field"><label>তারিখ</label><input name="date" type="date" value="${today()}"></div>
+      </div>
+      <div class="field"><label>পরিমাণ (৳) *</label><input name="amount" type="number" min=".01" step=".01" required></div>
+      <button class="btn primary full">খরচ সেভ করুন</button>
+    </form>
+  `);
+  $('#entity-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const row = { id: id(), ...f, amount: +f.amount };
+    try {
+      await saveRow('expenses', row);
+      closeModal();
+      renderAll();
+      toast('খরচ সেভ হয়েছে।');
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+
+function incomeForm() {
+  modal('নতুন আয় এন্ট্রি', `
+    <form id="entity-form">
+      <div class="field"><label>আয়ের বিবরণ *</label><input name="note" required placeholder="যেমন: ফটোকপি / অনলাইন আবেদন"></div>
+      <div class="modal-grid">
+        <div class="field"><label>ক্যাটাগরি</label><select name="category"><option>ফটোকপি ও প্রিন্ট</option><option>অনলাইন আবেদন ও স্ক্যান</option><option>কম্পিউটার কম্পোজ ও ডিজাইন</option><option>অন্যান্য আয়</option></select></div>
+        <div class="field"><label>তারিখ</label><input name="date" type="date" value="${today()}"></div>
+      </div>
+      <div class="field"><label>পরিমাণ (৳) *</label><input name="amount" type="number" min=".01" step=".01" required></div>
+      <button class="btn primary full">আয় সেভ করুন</button>
+    </form>
+  `);
+  $('#entity-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const row = { id: id(), ...f, amount: +f.amount };
+    try {
+      await saveRow('incomes', row);
+      closeModal();
+      renderAll();
+      toast('আয় সেভ হয়েছে।');
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+
+function purchaseForm() {
+  modal('পণ্য ক্রয় এন্ট্রি', `
+    <form id="entity-form">
+      <div class="field"><label>পণ্য *</label><select name="product_id" id="purchase-product" required><option value="">পণ্য নির্বাচন</option>${(data.products || []).map(p => `<option value="${p.id}">${esc(p.name)} — ${money(p.buy_price)}</option>`).join('')}</select></div>
+      <div class="modal-grid">
+        <div class="field"><label>পণ্যের ক্যাটাগরি *</label><input name="category" id="purchase-category" required list="purchase-categories" placeholder="যেমন: স্টেশনারি"><datalist id="purchase-categories">${[...new Set((data.products || []).map(p => p.category).filter(Boolean))].map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist></div>
+        <div class="field"><label>পরিমাণ *</label><input name="qty" type="number" min="1" step="1" required></div>
+      </div>
+      <div class="field"><label>পণ্যের বিবরণ</label><textarea name="description" rows="2" placeholder="পণ্যের ধরন, ব্র্যান্ড, সাইজ বা অতিরিক্ত তথ্য লিখুন"></textarea></div>
+      <div class="modal-grid">
+        <div class="field"><label>প্রতি পিস ক্রয়মূল্য (৳) *</label><input name="unit_cost" type="number" min="0" step=".01" required></div>
+        <div class="field"><label>সরবরাহকারী</label><input name="supplier" placeholder="সরবরাহকারীর নাম"></div>
+      </div>
+      <div class="field"><label>ক্রয়ের তারিখ</label><input name="date" type="date" value="${today()}" required></div>
+      <button class="btn primary full">ক্রয় সেভ ও স্টক বৃদ্ধি</button>
+    </form>
+  `);
+  const form = $('#entity-form'), productSelect = $('#purchase-product'), categoryInput = $('#purchase-category'), costInput = form.elements.unit_cost;
+  productSelect.addEventListener('change', () => {
+    const p = (data.products || []).find(x => x.id === productSelect.value);
+    if (p) {
+      if (!categoryInput.value) categoryInput.value = p.category || '';
+      if (!costInput.value) costInput.value = p.buy_price || 0;
+    }
+  });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    const p = (data.products || []).find(x => x.id === f.product_id);
+    const qty = Number(f.qty), cost = Number(f.unit_cost);
+    if (!p || !Number.isInteger(qty) || qty <= 0 || !Number.isFinite(cost) || cost < 0) return toast('সঠিক পণ্য, পরিমাণ ও ক্রয়মূল্য দিন।');
+    const purchase = {
+      id: id(),
+      date: f.date || today(),
+      product_id: p.id,
+      product_name: p.name,
+      category: f.category.trim(),
+      description: f.description.trim(),
+      qty,
+      unit_cost: cost,
+      total: qty * cost,
+      supplier: f.supplier.trim()
+    };
+    try {
+      if (mode === 'cloud') {
+        const { error } = await db.rpc('record_purchase', { p_purchase: { ...purchase, org_id: orgId } });
+        if (error) throw error;
+        await loadCloud();
+      } else {
+        data.purchases.unshift(purchase);
+        data.products = data.products.map(x => x.id === p.id ? { ...x, stock: Number(x.stock || 0) + qty } : x);
+        persist();
+      }
+      closeModal();
+      renderAll();
+      toast('ক্রয় রেকর্ড হয়েছে; স্টক বেড়েছে।');
+    } catch (err) {
+      toast('ক্রয় সেভ হয়নি: ' + err.message);
+    }
+  });
+}
+
+async function completeSale() {
+  if (!cart.length) return toast('কার্টে পণ্য যোগ করুন।');
+  for (const c of cart) {
+    const p = (data.products || []).find(x => x.id === c.id);
+    if (!p || p.stock < c.qty) return toast(`${c.name}: পর্যাপ্ত স্টক নেই।`);
+  }
+  const total = cartTotalAmount();
+  const paid = Number($('#pos-paid')?.value || 0);
+  if (paid < 0 || paid > total) return toast('পরিশোধের পরিমাণ মোট বিলের বেশি বা ঋণাত্মক হতে পারে না।');
+  const customerId = $('#pos-customer')?.value || null;
+  const customer = (data.customers || []).find(x => x.id === customerId);
+  const sale = {
+    id: id(),
+    memo: 'HS-' + Date.now().toString().slice(-7),
+    date: today(),
+    customer_id: customerId,
+    customer_name: customer?.name || 'সাধারণ ক্রেতা',
+    items: cart.map(x => ({ ...x })),
+    total,
+    paid,
+    due: total - paid,
+    cost: cart.reduce((s, x) => s + x.qty * x.buy_price, 0),
+    payment_method: $('#pos-method')?.value || 'নগদ'
+  };
+  try {
+    if (mode === 'cloud') {
+      const { error } = await db.rpc('complete_sale', { p_sale: { ...sale, org_id: orgId } });
+      if (error) throw error;
+      await loadCloud();
+    } else {
+      await saveRow('sales', sale);
+      for (const c of cart) {
+        const p = data.products.find(x => x.id === c.id);
+        await saveRow('products', { ...p, stock: p.stock - c.qty });
+      }
+      if (customer && sale.due > 0) await saveRow('customers', { ...customer, due: Number(customer.due || 0) + sale.due });
+    }
+    cart = [];
+    renderAll();
+    nav('pos');
+    toast('বিক্রয় সম্পন্ন হয়েছে। মেমো: ' + sale.memo);
+    printMemoModal(sale.id);
+  } catch (e) {
+    toast('বিক্রয় সম্পন্ন হয়নি: ' + e.message);
+  }
+}
+
+async function collectDue(cid) {
+  const c = (data.customers || []).find(x => x.id === cid);
+  if (!c) return;
+  modal('বাকি আদায় — ' + esc(c.name), `
+    <p class="muted small">বর্তমান বকেয়া: <b>${money(c.due)}</b></p>
+    <form id="entity-form">
+      <div class="field"><label>আদায়ের পরিমাণ (৳)</label><input name="amount" type="number" min=".01" max="${c.due}" step=".01" required></div>
+      <div class="field"><label>পেমেন্ট মাধ্যম</label><select name="method"><option>নগদ</option><option>bKash</option><option>Nagad</option><option>ব্যাংক</option></select></div>
+      <button class="btn primary full">আদায় সেভ করুন</button>
+    </form>
+  `);
+  $('#entity-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const a = Number(f.amount);
+    const method = f.method || 'নগদ';
+    if (a <= 0 || a > c.due) return toast('আদায়ের পরিমাণ বকেয়ার মধ্যে হতে হবে।');
+    try {
+      const rec = { id: id(), customer_id: c.id, customer_name: c.name, date: today(), amount: a, method };
+      if (mode === 'cloud') {
+        const { error } = await db.rpc('collect_customer_due', { p_customer_id: c.id, p_amount: a, p_method: method });
+        if (error) throw error;
+        await loadCloud();
+      } else {
+        await saveRow('customers', { ...c, due: Number(c.due || 0) - a });
+        await saveRow('due_collections', rec);
+      }
+      closeModal();
+      renderAll();
+      toast('বাকি আদায় রেকর্ড হয়েছে।');
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+
+document.addEventListener('click', async e => {
+  const p = e.target.closest('[data-page]');
+  if (p) { nav(p.dataset.page); return; }
+  const b = e.target.closest('[data-action]');
+  if (!b) return;
+  const a = b.dataset.action, oid = b.dataset.id;
+
+  if (a === 'modal-close') closeModal();
+  if (a === 'refresh') {
+    if (mode === 'cloud') await loadCloud();
+    renderAll();
+    toast('তথ্য রিফ্রেশ হয়েছে।');
+  }
+  if (a === 'new-product') productForm();
+  if (a === 'edit-product') productForm((data.products || []).find(x => x.id === oid));
+  if (a === 'new-customer') customerForm();
+  if (a === 'new-expense') expenseForm();
+  if (a === 'new-income') incomeForm();
+  if (a === 'new-purchase') purchaseForm();
+  if (a === 'new-job') jobForm();
+  if (a === 'deliver-job') deliverJob(oid);
+  if (a === 'print-memo') printMemoModal(oid);
+
+  if (a === 'cart-add') {
+    const p = (data.products || []).find(x => x.id === oid);
+    const c = cart.find(x => x.id === oid);
+    if (p && p.stock > (c?.qty || 0)) {
+      if (c) c.qty++;
+      else cart.push({ id: p.id, name: p.name, price: Number(p.sell_price), buy_price: Number(p.buy_price), qty: 1 });
+      renderPos();
+    } else {
+      toast('পর্যাপ্ত স্টক নেই।');
+    }
+  }
+  if (a === 'cart-remove') { cart = cart.filter(x => x.id !== oid); renderPos(); }
+  if (a === 'qty-plus' || a === 'qty-minus') {
+    const c = cart.find(x => x.id === oid);
+    const p = (data.products || []).find(x => x.id === oid);
+    if (c) {
+      if (a === 'qty-plus' && p && c.qty < p.stock) c.qty++;
+      else if (a === 'qty-plus') toast('স্টক শেষ।');
+      else c.qty--;
+      if (c.qty <= 0) cart = cart.filter(x => x.id !== oid);
+      renderPos();
+    }
+  }
+  if (a === 'clear-cart') { cart = []; renderPos(); }
+  if (a === 'complete-sale') completeSale();
+  if (a === 'collect-due') collectDue(oid);
+  if (a === 'backup' || a === 'backup-btn') downloadBackup();
+  if (a === 'export-csv') downloadCSV();
+});
+
+function downloadBackup() {
+  const blob = new Blob([JSON.stringify({ version: 2, exported_at: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
+  download(blob, 'humayun-smart-shop-backup-' + today() + '.json');
+  toast('ব্যাকআপ ডাউনলোড শুরু হয়েছে।');
+}
+function downloadCSV() {
+  const rows = [['date', 'memo', 'customer', 'method', 'total', 'paid', 'due'], ...(data.sales || []).map(x => [x.date, x.memo, x.customer_name, x.payment_method || 'নগদ', x.total, x.paid, x.due])];
+  const csv = '\ufeff' + rows.map(r => r.map(v => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(',')).join('\n');
+  download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'sales-report-' + today() + '.csv');
+}
+function download(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = u;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(u);
+}
+
+function convertLegacyBackup(d) {
+  const pm = new Map(), cm = new Map();
+  const products = (d.products || []).map(p => {
+    const nid = id();
+    pm.set(String(p.id), nid);
+    return { id: nid, name: p.name || 'নামহীন পণ্য', sku: p.sku || '', category: p.category || '', buy_price: +(p.buy_price ?? p.buyPrice ?? 0), sell_price: +(p.sell_price ?? p.sellPrice ?? 0), stock: Math.max(0, Math.floor(+(p.stock || 0))), min_stock: +(p.min_stock ?? p.minStock ?? 5) };
+  });
+  const customers = (d.customers || []).map(c => {
+    const nid = id();
+    cm.set(String(c.id), nid);
+    return { id: nid, name: c.name || 'নামহীন কাস্টমার', phone: c.phone || '', address: c.address || '', due: Math.max(0, +(c.due ?? c.totalDue ?? 0)) };
+  });
+  const sales = [], expenses = [], incomes = [], due_collections = [], purchases = [], jobs = d.jobs || [], legacy_history = [];
+  for (const t of (d.transactions || [])) {
+    if (t.type === 'sale') {
+      const items = (t.items || []).map(i => ({ id: pm.get(String(i.productId || i.id)) || '', name: i.name || i.productName || 'পণ্য', qty: +i.qty || 0, price: +(i.sellPrice ?? i.price ?? 0), buy_price: +(i.buyPrice ?? i.buy_price ?? 0) }));
+      const total = Math.max(0, Number(t.netTotal ?? t.total ?? 0) || 0);
+      const paid = Math.max(0, Math.min(total, Number(t.paidAmount ?? t.paid ?? 0) || 0));
+      sales.push({ id: id(), memo: t.id || 'LEGACY', date: t.date || today(), customer_id: cm.get(String(t.customerId)) || null, customer_name: t.customerName || 'সাধারণ ক্রেতা', items, total, paid, due: Math.max(0, total - paid), cost: Math.max(0, Number(t.totalCost ?? 0) || 0), payment_method: t.method || 'নগদ' });
+    } else if (t.type === 'expense') {
+      expenses.push({ id: id(), date: t.date || today(), note: t.description || t.category || 'পুরোনো খরচ', category: t.category || 'অন্যান্য', amount: +t.amount || 0 });
+    } else if (t.type === 'purchase') {
+      purchases.push({ id: id(), date: t.date || today(), product_id: pm.get(String(t.productId)) || null, product_name: products.find(p => p.id === pm.get(String(t.productId)))?.name || 'পুরোনো পণ্য', qty: +t.qty || 1, unit_cost: (+t.amount || 0) / (+t.qty || 1), total: +t.amount || 0, supplier: 'পুরোনো রেকর্ড' });
+    } else if (t.type === 'income') {
+      incomes.push({ id: id(), date: t.date || today(), note: t.description || t.category || 'পুরোনো আয়', category: t.category || 'অন্যান্য আয়', amount: +t.amount || 0 });
+    } else if (t.type === 'due_collection') {
+      due_collections.push({ id: id(), customer_id: cm.get(String(t.customerId)) || null, customer_name: t.customerName || '', date: t.date || today(), amount: +t.amount || 0, method: t.method || 'নগদ' });
+    } else {
+      legacy_history.push({ id: id(), payload: t });
+    }
+  }
+  return {
+    products,
+    customers,
+    sales,
+    expenses: expenses.filter(x => x.amount > 0),
+    incomes: incomes.filter(x => x.amount > 0),
+    due_collections: due_collections.filter(x => x.amount > 0),
+    purchases: purchases.filter(x => x.qty > 0),
+    jobs,
+    legacy_history,
+    settings: { shop_name: d.shop?.name || 'হুমায়ুন স্টেশনারি অ্যান্ড ডিজিটাল কর্নার', phone: d.shop?.phone || '', address: d.shop?.address || '', initial_capital: d.settings?.initial_capital || 0, logo_url: d.settings?.logo_url || '' }
+  };
+}
+
+async function importBackup(e) {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  try {
+    const parsed = JSON.parse(await f.text()), d = parsed.data || parsed;
+    if (!Array.isArray(d.products) || !Array.isArray(d.customers) || (!Array.isArray(d.sales) && !Array.isArray(d.transactions))) throw Error('ব্যাকআপ ফরম্যাট সঠিক নয়');
+    if (!confirm('বর্তমান ডেটার সঙ্গে ব্যাকআপের তথ্য যোগ হবে। একই ব্যাকআপ একাধিকবার ইমপোর্ট করবেন না। এগোবেন?')) return;
+    const converted = convertLegacyBackup(d);
+    if (mode === 'cloud') {
+      for (const table of ['products', 'customers', 'sales', 'expenses', 'incomes', 'due_collections', 'purchases', 'jobs', 'legacy_history']) {
+        const rows = (converted[table] || []).map(r => ({ ...r, org_id: orgId }));
+        if (rows.length) {
+          const { error } = await db.from(table).upsert(rows);
+          if (error) throw error;
+        }
+      }
+      const { error: se } = await db.from('shop_settings').upsert({ org_id: orgId, ...converted.settings }, { onConflict: 'org_id' });
+      if (se) throw se;
+      await loadCloud();
+    } else {
+      data = converted;
+      persist();
+    }
+    renderAll();
+    toast('ব্যাকআপ নতুন ফরম্যাটে ইমপোর্ট হয়েছে।');
+  } catch (err) {
+    toast('ইমপোর্ট ব্যর্থ: ' + err.message);
+  }
+}
+
+$('#navigation').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b) nav(b.dataset.page); });
+$('#menu-btn').onclick = () => $('#sidebar').classList.add('open');
+$('#sidebar-close').onclick = () => $('#sidebar').classList.remove('open');
+$('#quick-sale-btn').onclick = () => nav('pos');
+$('#backup-btn').onclick = downloadBackup;
+$('#logout-btn').onclick = async () => { if (mode === 'cloud') await db.auth.signOut(); else toast('লোকাল মোডে লগইন নেই।'); };
+$('#login-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!db) return;
+  const { error } = await db.auth.signInWithPassword({ email: $('#login-email').value, password: $('#login-password').value });
+  if (error) $('#auth-note').textContent = 'লগইন ব্যর্থ: ' + error.message;
+});
+
 init();
 
-if('serviceWorker' in navigator && location.protocol.startsWith('http')) window.addEventListener('load',()=>{const swUrl=new URL('../sw.js',import.meta.url);const scope=new URL('../',import.meta.url).pathname;navigator.serviceWorker.register(swUrl,{scope}).catch(console.warn)});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => {
+    const swUrl = new URL('../sw.js', import.meta.url);
+    const scope = new URL('../', import.meta.url).pathname;
+    navigator.serviceWorker.register(swUrl, { scope }).catch(console.warn);
+  });
+}
