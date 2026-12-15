@@ -254,7 +254,7 @@ function renderDashboard() {
   const t = today();
   const todaySales = (data.sales || []).filter(x => x.date === t);
   const revenue = sum(todaySales, x => x.total);
-  const paid = sum(todaySales, x => x.paid);
+  const paid = sum(todaySales, x => x.paid) + sum((data.due_collections || []).filter(x => x.date === t), x => x.amount) + sum((data.incomes || []).filter(x => x.date === t), x => x.amount);
   const due = sum(data.customers, x => x.due);
   const cost = sum(todaySales, x => x.cost);
   const expense = sum((data.expenses || []).filter(x => x.date === t), x => x.amount);
@@ -360,7 +360,7 @@ function salesTable(rows) {
 }
 
 function cartTotalAmount() {
-  return cart.reduce((s, x) => s + Number(x.qty) * Number(x.price), 0);
+  return Math.round(cart.reduce((s, x) => s + Number(x.qty) * Number(x.price), 0) * 100) / 100;
 }
 
 function renderPos() {
@@ -398,7 +398,7 @@ function renderPos() {
 }
 
 function productTiles(q = '') {
-  const list = (data.products || []).filter(p => (p.name + ' ' + (p.sku || '')).toLowerCase().includes(q.toLowerCase())).slice(0, 24);
+  const list = (data.products || []).filter(p => (p.name + ' ' + (p.sku || '')).toLowerCase().includes(q.toLowerCase()));
   if (!list.length) return '<div class="empty">পণ্য পাওয়া যায়নি। আগে পণ্য যোগ করুন।</div>';
   return list.map(p => `
     <button class="quick-link" data-action="cart-add" data-id="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>
@@ -945,7 +945,7 @@ async function completeSale() {
   if (!cart.length) return toast('কার্টে পণ্য যোগ করুন।');
   for (const c of cart) {
     const p = (data.products || []).find(x => x.id === c.id);
-    if (!p || p.stock < c.qty) return toast(`${c.name}: পর্যাপ্ত স্টক নেই।`);
+    if (!c.service && (!p || p.stock < c.qty)) return toast(`${c.name}: পর্যাপ্ত স্টক নেই।`);
   }
   const total = cartTotalAmount();
   const paid = Number($('#pos-paid')?.value || 0);
@@ -961,7 +961,7 @@ async function completeSale() {
     items: cart.map(x => ({ ...x })),
     total,
     paid,
-    due: total - paid,
+    due: Math.round((total - paid) * 100) / 100,
     cost: cart.reduce((s, x) => s + x.qty * x.buy_price, 0),
     payment_method: $('#pos-method')?.value || 'নগদ'
   };
@@ -972,7 +972,7 @@ async function completeSale() {
       await loadCloud();
     } else {
       await saveRow('sales', sale);
-      for (const c of cart) {
+      for (const c of cart.filter(x => !x.service)) {
         const p = data.products.find(x => x.id === c.id);
         await saveRow('products', { ...p, stock: p.stock - c.qty });
       }
@@ -1063,7 +1063,7 @@ document.addEventListener('click', async e => {
     const c = cart.find(x => x.id === oid);
     const p = (data.products || []).find(x => x.id === oid);
     if (c) {
-      if (a === 'qty-plus' && p && c.qty < p.stock) c.qty++;
+      if (a === 'qty-plus' && (c.service || (p && c.qty < p.stock))) c.qty++;
       else if (a === 'qty-plus') toast('স্টক শেষ।');
       else c.qty--;
       if (c.qty <= 0) cart = cart.filter(x => x.id !== oid);
@@ -1328,6 +1328,101 @@ importBackup = async function (e) {
     if (mode === 'cloud') await loadCloud(); else persist();
     renderAll(); toast('ব্যাকআপ ফেরত আনা হয়েছে।');
   } catch (err) { toast('ইমপোর্ট ব্যর্থ: ' + err.message); }
+};
+
+// ===== আপডেট ২ =====
+document.head.insertAdjacentHTML('beforeend', '<style>.sidebar{overflow-y:auto;overscroll-behavior:contain;z-index:30}.sidebar>*{flex-shrink:0}#svc-panel .btn{flex:1 1 160px;padding:16px;font-size:15px}</style>');
+const GROUPS = {
+  '🖨️ ফটোকপি · প্রিন্ট · কম্পোজ': ['ফটোকপি', 'সাদা-কালো প্রিন্ট', 'রঙিন প্রিন্ট', 'কম্পিউটার কম্পোজ'],
+  '🌐 অনলাইন সেবা': ['অনলাইন আবেদন', 'ভূমি সেবা'],
+  '➕ অন্যান্য সেবা': ['বিকাশ কমিশন', 'নগদ কমিশন', 'রকেট কমিশন', 'উপায় কমিশন', 'অন্যান্য সেবা']
+};
+function openGroup(title, buttons) {
+  modal(title, `<div class="chips">${buttons.map((b, i) => `<button type="button" class="btn ghost" data-pick="${i}">${esc(b)}</button>`).join('') || 'স্টেশনারি ক্যাটাগরির কোনো পণ্য নেই।'}</div>`);
+}
+const prevPos = renderPos;
+renderPos = function () {
+  prevPos();
+  const panel = document.querySelector('#page-pos [data-svc]').closest('.panel');
+  panel.id = 'svc-panel';
+  panel.innerHTML = `<b>দ্রুত সেবা</b><div class="chips">${[...Object.keys(GROUPS), '📚 স্টেশনারি পণ্য'].map(n => `<button type="button" class="btn ghost">${n}</button>`).join('')}</div>`;
+  panel.querySelectorAll('button').forEach(btn => btn.onclick = () => {
+    const title = btn.textContent, list = GROUPS[title];
+    if (list) {
+      openGroup(title, list);
+      document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => serviceForm(list[b.dataset.pick]));
+    } else {
+      const items = data.products.filter(p => p.category === 'স্টেশনারি');
+      openGroup(title, items.map(p => `${p.name} — ${money(p.sell_price)} (স্টক ${p.stock})`));
+      document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+        const p = items[b.dataset.pick], c = cart.find(x => x.id === p.id);
+        if (p.stock <= (c?.qty || 0)) return toast('পর্যাপ্ত স্টক নেই।');
+        if (c) c.qty++; else cart.push({ id: p.id, name: p.name, price: Number(p.sell_price), buy_price: Number(p.buy_price), qty: 1 });
+        closeModal(); renderPos();
+      });
+    }
+  });
+};
+// দুইবার চাপলে একই হিসাব দুইবার সেভ হওয়া বন্ধ
+document.addEventListener('submit', e => {
+  const f = e.target;
+  if (f.dataset.busy) { e.preventDefault(); e.stopPropagation(); return; }
+  f.dataset.busy = '1'; setTimeout(() => delete f.dataset.busy, 4000);
+}, true);
+const prevSale = completeSale;
+let selling = false;
+completeSale = async function () {
+  if (selling) return;
+  selling = true;
+  try { await prevSale(); } finally { selling = false; }
+};
+// নতুন তারিখের হিসাব উপরে
+const prevAll = renderAll;
+renderAll = function () {
+  for (const t of ['expenses', 'incomes', 'due_collections']) data[t].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  prevAll();
+};
+const prevForm = productForm;
+productForm = function (p = {}) {
+  prevForm(p);
+  const list = [...new Set(['স্টেশনারি', 'শিক্ষা উপকরণ', 'কম্পিউটার সামগ্রী', 'প্রিন্টিং সামগ্রী', 'অন্যান্য', ...data.products.map(x => x.category).filter(Boolean)])];
+  $('#entity-form [name=category]').outerHTML = `<select name="category" required><option value="">ক্যাটাগরি বাছুন</option>${list.map(c => `<option ${c === p.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
+};
+
+// ===== আপডেট ৩: সেবা কার্টে, সরাসরি প্রিন্ট =====
+serviceForm = function (name) {
+  modal(name, `<form id="entity-form"><div class="field"><label>সংখ্যা</label><input name="qty" type="number" min="1" step="1" value="1" required></div><div class="field"><label>দর / কমিশন (৳)</label><input name="rate" type="number" min=".01" step=".01" required value="${localStorage.getItem('hs_rate_' + name) || ''}"></div><button class="btn primary full">কার্টে যোগ করুন</button></form>`);
+  const f = $('#entity-form');
+  f.elements.qty.select();
+  f.onsubmit = e => {
+    e.preventDefault();
+    const qty = Math.floor(+f.elements.qty.value), price = +f.elements.rate.value;
+    if (!(qty > 0) || !(price > 0)) return;
+    localStorage.setItem('hs_rate_' + name, price);
+    const sid = `svc:${name}:${price}`, c = cart.find(x => x.id === sid);
+    if (c) c.qty += qty; else cart.push({ id: sid, name, price, buy_price: 0, qty, service: true });
+    closeModal(); renderPos(); toast(name + ' কার্টে যোগ হয়েছে।');
+  };
+};
+let autoPrint = false;
+const prevMemo = printMemoModal;
+printMemoModal = sid => { prevMemo(sid); if (autoPrint) { autoPrint = false; $('#m-print')?.click(); } };
+const prevPos3 = renderPos;
+renderPos = function () {
+  const given = $('#pos-given')?.value;
+  prevPos3();
+  const done = $('#page-pos [data-action="complete-sale"]');
+  done.insertAdjacentHTML('beforebegin', `<div class="field"><label>ক্রেতা হাতে দিলেন (৳)</label><input id="pos-given" type="number" min="0" step=".01"><div class="panel-sub" id="pos-change"></div></div><button type="button" class="btn primary full" id="sale-print" style="margin-bottom:8px">🖨️ বিক্রয় সম্পন্ন ও প্রিন্ট</button>`);
+  const change = () => { const g = +$('#pos-given').value; $('#pos-change').textContent = g ? (g >= cartTotalAmount() ? 'ফেরত দিন: ' + money(g - cartTotalAmount()) : 'কম আছে: ' + money(cartTotalAmount() - g)) : ''; };
+  if (cart.length && given) $('#pos-given').value = given;
+  $('#pos-given').oninput = change; change();
+  $('#sale-print').onclick = async () => { autoPrint = true; await completeSale(); autoPrint = false; };
+};
+const prevDeliver = deliverJob, delivering = new Set();
+deliverJob = async function (jid) {
+  if (delivering.has(jid)) return;
+  delivering.add(jid);
+  try { await prevDeliver(jid); } finally { delivering.delete(jid); }
 };
 
 init();
