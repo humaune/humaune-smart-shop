@@ -124,8 +124,13 @@ async function loadCloud() {
 async function saveRow(table, row) {
   const payload = mode === 'cloud' ? { ...row, org_id: orgId } : row;
   if (mode === 'cloud') {
-    const { error } = await db.from(table).upsert(payload);
+    const { data: saved, error } = await db.from(table).upsert(payload).select();
     if (error) throw error;
+    const list = data[table] || (data[table] = []);
+    const item = saved?.[0] || payload;
+    const at = list.findIndex(x => x.id === item.id);
+    if (at >= 0) list[at] = item;
+    else list.unshift(item);
   } else {
     data[table] = data[table] || [];
     const i = data[table].findIndex(x => x.id === payload.id);
@@ -605,7 +610,7 @@ function renderAccounts() {
   const expenses = sum(data.expenses, x => x.amount);
   const sales = sum(data.sales, x => x.total);
   const paid = sum(data.sales, x => x.paid);
-  const due = sum(data.sales, x => x.due);
+  const due = sum(data.customers, x => x.due);
   const otherIncome = sum(data.incomes, x => x.amount);
 
   const methods = ['নগদ', 'bKash', 'Nagad', 'ব্যাংক'];
@@ -777,7 +782,7 @@ function productForm(p = {}) {
         <div class="field"><label>ক্যাটাগরি</label><input name="category" value="${esc(p.category || '')}"></div>
         <div class="field"><label>ক্রয়মূল্য (৳) *</label><input name="buy_price" type="number" min="0" step=".01" required value="${p.buy_price || 0}"></div>
         <div class="field"><label>বিক্রয়মূল্য (৳) *</label><input name="sell_price" type="number" min="0" step=".01" required value="${p.sell_price || 0}"></div>
-        <div class="field"><label>বর্তমান স্টক</label><input name="stock" type="number" min="0" step="1" value="${p.stock || 0}" ${p.id ? 'readonly' : ''}></div>
+        <div class="field"><label>বর্তমান স্টক</label><input name="stock" type="number" min="0" step="1" value="${p.stock || 0}"></div>
         <div class="field"><label>সর্বনিম্ন স্টক সতর্কতা</label><input name="min_stock" type="number" min="0" value="${p.min_stock ?? 5}"></div>
       </div>
       <button class="btn primary full">সেভ করুন</button>
@@ -786,7 +791,7 @@ function productForm(p = {}) {
   $('#entity-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    const row = { ...p, ...f, id: p.id || id(), buy_price: +f.buy_price, sell_price: +f.sell_price, stock: +(p.id ? p.stock : f.stock), min_stock: +f.min_stock };
+    const row = { ...p, ...f, id: p.id || id(), buy_price: +f.buy_price, sell_price: +f.sell_price, stock: Math.max(0, Math.floor(+f.stock || 0)), min_stock: +f.min_stock };
     try {
       await saveRow('products', row);
       closeModal();
@@ -893,6 +898,7 @@ function purchaseForm() {
         <div class="field"><label>সরবরাহকারী</label><input name="supplier" placeholder="সরবরাহকারীর নাম"></div>
       </div>
       <div class="field"><label>ক্রয়ের তারিখ</label><input name="date" type="date" value="${today()}" required></div>
+      <label style="display:flex;gap:8px;margin:8px 0"><input type="checkbox" name="upd" checked> পণ্যের ক্রয়মূল্য এই দামে হালনাগাদ করুন</label>
       <button class="btn primary full">ক্রয় সেভ ও স্টক বৃদ্ধি</button>
     </form>
   `);
@@ -932,6 +938,7 @@ function purchaseForm() {
         data.products = data.products.map(x => x.id === p.id ? { ...x, stock: Number(x.stock || 0) + qty } : x);
         persist();
       }
+      if (f.upd) { const q = (data.products || []).find(x => x.id === p.id); if (q) await saveRow('products', { ...q, buy_price: cost }); }
       closeModal();
       renderAll();
       toast('ক্রয় রেকর্ড হয়েছে; স্টক বেড়েছে।');
@@ -1084,7 +1091,7 @@ function downloadBackup() {
 }
 function downloadCSV() {
   const rows = [['date', 'memo', 'customer', 'method', 'total', 'paid', 'due'], ...(data.sales || []).map(x => [x.date, x.memo, x.customer_name, x.payment_method || 'নগদ', x.total, x.paid, x.due])];
-  const csv = '\ufeff' + rows.map(r => r.map(v => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(',')).join('\n');
+  const csv = '\ufeff' + rows.map(r => r.map(v => '"' + (/^[=+\-@]/.test(String(v ?? '')) ? "'" : '') + String(v ?? '').replaceAll('"', '""') + '"').join(',')).join('\n');
   download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'sales-report-' + today() + '.csv');
 }
 function download(blob, name) {
@@ -1367,7 +1374,7 @@ renderPos = function () {
 document.addEventListener('submit', e => {
   const f = e.target;
   if (f.dataset.busy) { e.preventDefault(); e.stopPropagation(); return; }
-  f.dataset.busy = '1'; setTimeout(() => delete f.dataset.busy, 4000);
+  f.dataset.busy = '1'; setTimeout(() => delete f.dataset.busy, 800);
 }, true);
 const prevSale = completeSale;
 let selling = false;
@@ -1423,6 +1430,86 @@ deliverJob = async function (jid) {
   if (delivering.has(jid)) return;
   delivering.add(jid);
   try { await prevDeliver(jid); } finally { delivering.delete(jid); }
+};
+
+// ===== আপডেট ৪: বিবরণ, ব্যাংকিং সেবা, কাস্টমার =====
+const BANKS = ['বিকাশ', 'নগদ', 'রকেট', 'উপায়', 'অন্যান্য ব্যাংকিং'];
+GROUPS['➕ অন্যান্য সেবা'] = [...BANKS, 'অন্যান্য সেবা'];
+serviceForm = function (name) {
+  const bank = BANKS.includes(name);
+  modal(name, `<form id="entity-form">${bank ? `<div class="field"><label>লেনদেনের ধরন</label><select name="kind"><option>সেন্ড মানি</option><option>রিসিভ মানি</option><option>ক্যাশ ইন</option><option>ক্যাশ আউট</option></select></div><div class="modal-grid"><div class="field"><label>লেনদেনের টাকা (৳)</label><input name="amt" type="number" min="1" step=".01" required></div><div class="field"><label>গ্রাহকের মোবাইল</label><input name="mobile" inputmode="tel"></div></div>` : `<div class="field"><label>সংখ্যা</label><input name="qty" type="number" min="1" step="1" value="1" required></div>`}<div class="field"><label>বিবরণ</label><input name="desc" maxlength="120" placeholder="যেমন: চাকরির আবেদন, খতিয়ান"></div><div class="field"><label>${bank ? 'কমিশন / চার্জ (৳)' : 'দর (৳)'}</label><input name="rate" type="number" min="0" step=".01" required value="${bank ? '' : localStorage.getItem('hs_rate_' + name) || ''}"></div><button class="btn primary full">কার্টে যোগ করুন</button></form>`);
+  const f = $('#entity-form');
+  f.onsubmit = e => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f)), qty = bank ? 1 : Math.floor(+v.qty), price = +v.rate;
+    if (!(qty > 0) || !(price >= 0)) return;
+    if (!bank) localStorage.setItem('hs_rate_' + name, price);
+    const label = [name, bank ? `${v.kind} ${money(v.amt)}` : '', (v.mobile || '').trim(), v.desc.trim()].filter(Boolean).join(' • ');
+    cart.push({ id: 'svc:' + id(), name: label, price, buy_price: 0, qty, service: true });
+    closeModal(); renderPos(); toast(name + ' কার্টে যোগ হয়েছে।');
+  };
+};
+const prevPos4 = renderPos;
+renderPos = function () {
+  prevPos4();
+  $('#pos-customer').insertAdjacentHTML('afterend', '<button type="button" class="btn ghost" data-action="new-customer" style="margin-top:8px">＋ নতুন কাস্টমার</button>');
+};
+
+// ===== আপডেট ৫: পূর্ণ যাচাই ও সংশোধন =====
+const prevAll5 = renderAll;
+renderAll = function () {
+  data.products.sort((a, b) => String(a.name).localeCompare(b.name, 'bn'));
+  data.customers.sort((a, b) => String(a.name).localeCompare(b.name, 'bn'));
+  data.purchases.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  prevAll5();
+};
+const prevProd5 = renderProducts;
+renderProducts = function () {
+  prevProd5();
+  document.querySelectorAll('#page-products tbody tr').forEach((tr, i) => {
+    const b = document.createElement('button');
+    b.className = 'btn primary'; b.textContent = '+ স্টক';
+    b.onclick = () => { purchaseForm(); $('#purchase-product').value = data.products[i].id; $('#purchase-product').dispatchEvent(new Event('change')); };
+    tr.cells[tr.cells.length - 2].prepend(b, ' ');
+  });
+};
+const prevDash5 = renderDashboard;
+renderDashboard = function () {
+  prevDash5();
+  const low = data.products.filter(p => p.stock <= p.min_stock);
+  if (low.length) $('#page-dashboard .grid-2').insertAdjacentHTML('afterend', `<div class="panel" style="margin-bottom:14px"><h3>⚠️ কম স্টক (${low.length}টি)</h3><div class="chips">${low.map(p => `<button class="btn ghost" data-low="${p.id}">${esc(p.name)} (${p.stock}) + স্টক</button>`).join('')}</div></div>`);
+  document.querySelectorAll('[data-low]').forEach(b => b.onclick = () => { purchaseForm(); $('#purchase-product').value = b.dataset.low; $('#purchase-product').dispatchEvent(new Event('change')); });
+};
+const prevJobs5 = renderJobs;
+renderJobs = function () {
+  prevJobs5();
+  const sorted = [...data.jobs].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  document.querySelectorAll('#page-jobs tbody tr').forEach((tr, i) => {
+    const j = sorted[i];
+    if (j?.status !== 'পেন্ডিং') return;
+    const b = document.createElement('button');
+    b.className = 'btn ghost'; b.textContent = 'রেডি';
+    b.onclick = async () => { try { await saveRow('jobs', { ...j, status: 'রেডি' }); renderAll(); } catch (e) { toast(e.message); } };
+    tr.cells[7].prepend(b, ' ');
+  });
+};
+function editCustomer(c) {
+  modal('কাস্টমার সম্পাদনা', `<form id="entity-form"><div class="field"><label>নাম *</label><input name="name" required value="${esc(c.name)}"></div><div class="field"><label>মোবাইল</label><input name="phone" value="${esc(c.phone || '')}"></div><div class="field"><label>ঠিকানা</label><input name="address" value="${esc(c.address || '')}"></div><button class="btn primary full">সেভ করুন</button></form>`);
+  $('#entity-form').onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    try { await saveRow('customers', { ...c, ...f }); closeModal(); renderAll(); toast('কাস্টমারের তথ্য সেভ হয়েছে।'); } catch (err) { toast(err.message); }
+  };
+}
+const prevCust5 = renderCustomers;
+renderCustomers = function () {
+  prevCust5();
+  document.querySelectorAll('#page-customers tbody tr').forEach((tr, i) => {
+    const b = document.createElement('button');
+    b.className = 'btn ghost'; b.textContent = '✏️'; b.title = 'সম্পাদনা';
+    b.onclick = () => editCustomer(data.customers[i]);
+    tr.cells[4].append(' ', b);
+  });
 };
 
 init();
