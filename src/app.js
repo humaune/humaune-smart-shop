@@ -65,7 +65,7 @@ function stat(label, value, icon, sub = '') {
   return `<article class="stat"><div class="stat-head"><span>${label}</span><span class="stat-icon">${icon}</span></div><strong>${value}</strong><small>${sub}</small></article>`;
 }
 function cleanPhone(p = '') {
-  const digits = String(p).replace(/\D/g, '');
+  const digits = String(p).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/\D/g, '');
   if (!digits) return '';
   if (digits.startsWith('880')) return digits;
   if (digits.startsWith('01') && digits.length === 11) return '88' + digits;
@@ -101,7 +101,13 @@ async function resolveOrg() {
 async function loadCloud() {
   await resolveOrg();
   for (const t of CLOUD_TABLES) {
-    const { data: rows, error } = await db.from(t).select('*').eq('org_id', orgId);
+    let rows = [], error = null;
+    for (let from = 0; ; from += 1000) {
+      const r = await db.from(t).select('*').eq('org_id', orgId).order('id').range(from, from + 999);
+      if (r.error) { error = r.error; break; }
+      rows.push(...r.data);
+      if (r.data.length < 1000) break;
+    }
     if (error) {
       if (t === 'jobs' || t === 'legacy_history') {
         data[t] = data[t] || [];
@@ -169,6 +175,7 @@ async function init() {
       }
 
       db.auth.onAuthStateChange(async (_e, sess) => {
+        if (sess && orgId && sess.user.id === user?.id) return;
         if (sess) {
           user = sess.user;
           try {
@@ -187,11 +194,8 @@ async function init() {
       });
     } catch (e) {
       console.error(e);
-      mode = 'local';
-      $('#connection-label').textContent = 'লোকাল মোড';
-      readLocal();
-      showApp();
-      toast('ক্লাউড সংযোগ হয়নি; স্থানীয় মোড চালু হয়েছে।');
+      showAuth();
+      $('#auth-note').textContent = 'ক্লাউড সংযোগ হয়নি। ইন্টারনেট দেখে পেজটি রিফ্রেশ দিন।';
     }
   } else {
     readLocal();
@@ -758,7 +762,7 @@ function printMemoModal(saleId) {
 }
 
 function modal(title, body) {
-  $('#modal-root').innerHTML = `<div class="modal-backdrop" data-action="modal-close"><div class="modal" onclick="event.stopPropagation()"><h2>${title}</h2>${body}<div class="modal-actions"><button class="btn ghost" data-action="modal-close">বাতিল</button></div></div></div>`;
+  $('#modal-root').innerHTML = `<div class="modal-backdrop" data-action="modal-close"><div class="modal"><h2>${title}</h2>${body}<div class="modal-actions"><button class="btn ghost" data-action="modal-close">বাতিল</button></div></div></div>`;
 }
 function closeModal() {
   $('#modal-root').innerHTML = '';
@@ -1027,7 +1031,7 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const a = b.dataset.action, oid = b.dataset.id;
 
-  if (a === 'modal-close') closeModal();
+  if (a === 'modal-close' && (b === e.target || b.tagName === 'BUTTON')) closeModal();
   if (a === 'refresh') {
     if (mode === 'cloud') await loadCloud();
     renderAll();
@@ -1178,6 +1182,153 @@ $('#login-form').addEventListener('submit', async e => {
   const { error } = await db.auth.signInWithPassword({ email: $('#login-email').value, password: $('#login-password').value });
   if (error) $('#auth-note').textContent = 'লগইন ব্যর্থ: ' + error.message;
 });
+
+// ===== চূড়ান্ত আপডেট =====
+document.head.insertAdjacentHTML('beforeend', `<style>#print-area{display:none}.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}#bnav{display:none}
+@media print{body>*:not(#print-area){display:none!important}#print-area{display:block;color:#000;font-size:12px}#print-area table{width:100%;min-width:0!important}}
+@media screen{html.dark{filter:invert(.9) hue-rotate(180deg);background:#fff}html.dark img{filter:invert(1) hue-rotate(180deg)}}
+@media screen and (max-width:760px){#bnav{display:flex;position:fixed;left:6px;right:6px;bottom:6px;z-index:20;background:#101c35;border-radius:14px}#bnav button{flex:1;background:none;border:0;color:#fff;padding:12px 0}#app{padding-bottom:64px}}</style>`);
+document.body.insertAdjacentHTML('beforeend', '<div id="print-area"></div>');
+$('#app').insertAdjacentHTML('beforeend', `<nav id="bnav">${[['dashboard','হোম'],['pos','বিক্রয়'],['products','স্টক'],['customers','বাকি'],['reports','রিপোর্ট']].map(([p,l]) => `<button data-page="${p}">${l}</button>`).join('')}</nav>`);
+$('#backup-btn').insertAdjacentHTML('beforebegin', '<button class="btn ghost" id="dark-btn">🌙</button>');
+$('#dark-btn').onclick = () => localStorage.setItem('hs_dark', document.documentElement.classList.toggle('dark') ? '1' : '0');
+if (localStorage.getItem('hs_dark') === '1') document.documentElement.classList.add('dark');
+
+function printHtml(html, size = 'a4') {
+  $('#print-area').innerHTML = `<style>@page{size:${size === 'a4' ? 'A4' : size + 'mm auto'};margin:${size === 'a4' ? '12mm' : '2mm'}}</style><div style="${size === 'a4' ? '' : `width:${size - 8}mm`}">${html}</div>`;
+  window.print();
+}
+function showMemo(s) {
+  const items = s.items || [];
+  const html = `<div style="text-align:center"><b>${esc(data.settings.shop_name)}</b><br>${esc(data.settings.address || '')} ${esc(data.settings.phone || '')}<br>মেমো: ${esc(s.memo)} • ${bnDate(s.date)}<br>${esc(s.customer_name || 'সাধারণ ক্রেতা')}</div><table>${items.map(i => `<tr><td>${esc(i.name)} × ${i.qty}</td><td align="right">${money(i.qty * i.price)}</td></tr>`).join('')}</table><hr>মোট: ${money(s.total)}<br>পরিশোধ: ${money(s.paid)}<br>বাকি: ${money(s.due)}`;
+  modal('ক্যাশ মেমো', `${html}<div class="field"><label>কাগজের মাপ</label><select id="m-size"><option value="a4">A4</option><option value="80">৮০ মিমি</option><option value="58">৫৮ মিমি</option></select></div><div class="chips"><button class="btn primary" id="m-print">প্রিন্ট</button><button class="btn ghost" id="m-wa">WhatsApp</button></div>`);
+  $('#m-size').value = localStorage.getItem('hs_size') || 'a4';
+  $('#m-print').onclick = () => { localStorage.setItem('hs_size', $('#m-size').value); printHtml(html, $('#m-size').value); };
+  $('#m-wa').onclick = () => {
+    const phone = cleanPhone((data.customers || []).find(c => c.id === s.customer_id)?.phone);
+    const text = [data.settings.shop_name, 'মেমো: ' + s.memo, ...items.map(i => `${i.name} × ${i.qty} = ${money(i.qty * i.price)}`), 'মোট: ' + money(s.total), 'বাকি: ' + money(s.due)].join('\n');
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
+  };
+}
+printMemoModal = sid => { const s = data.sales.find(x => x.id === sid); if (s) showMemo(s); };
+
+const SERVICES = ['ফটোকপি', 'সাদা-কালো প্রিন্ট', 'রঙিন প্রিন্ট', 'অনলাইন আবেদন', 'কম্পিউটার কম্পোজ', 'ভূমি সেবা', 'বিকাশ কমিশন', 'নগদ কমিশন', 'রকেট কমিশন', 'উপায় কমিশন', 'অন্যান্য সেবা'];
+function serviceForm(name) {
+  modal(name, `<form id="entity-form"><div class="field"><label>সংখ্যা</label><input name="qty" type="number" min="1" value="1" required></div><div class="field"><label>দর / কমিশন (৳)</label><input name="rate" type="number" min=".01" step=".01" required></div><button class="btn primary full">সেভ করুন</button></form>`);
+  $('#entity-form').onsubmit = async e => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button'), qty = +e.target.elements.qty.value, rate = +e.target.elements.rate.value;
+    btn.disabled = true;
+    try {
+      await saveRow('incomes', { id: id(), date: today(), note: `${name} × ${qty}`, category: 'সেবা', amount: qty * rate });
+      if (mode === 'cloud') await loadCloud();
+      renderAll();
+      showMemo({ memo: 'SV-' + Date.now().toString().slice(-7), date: today(), items: [{ name, qty, price: rate }], total: qty * rate, paid: qty * rate, due: 0 });
+    } catch (err) { btn.disabled = false; toast('সেভ হয়নি: ' + err.message); }
+  };
+}
+
+let paidTyped = false;
+const basePos = renderPos;
+renderPos = function () {
+  const c = $('#pos-customer')?.value, m = $('#pos-method')?.value, paid = $('#pos-paid')?.value;
+  basePos();
+  if (!cart.length) paidTyped = false;
+  else {
+    if (c) $('#pos-customer').value = c;
+    if (m) $('#pos-method').value = m;
+    if (paidTyped) $('#pos-paid').value = paid;
+  }
+  $('#pos-paid').dispatchEvent(new Event('input'));
+  $('#pos-paid').addEventListener('input', () => paidTyped = true);
+  $('#page-pos').insertAdjacentHTML('afterbegin', `<div class="panel" style="margin-bottom:14px"><b>সেবার দ্রুত বাটন</b><div class="chips">${SERVICES.map(n => `<button class="btn ghost" data-svc="${n}">${n}</button>`).join('')}</div></div>`);
+  document.querySelectorAll('[data-svc]').forEach(b => b.onclick = () => serviceForm(b.dataset.svc));
+};
+const baseSale = completeSale;
+completeSale = async function () {
+  if (cart.length && !$('#pos-customer').value && Number($('#pos-paid').value) < cartTotalAmount()) return toast('বাকিতে বিক্রি করতে কাস্টমার বাছুন।');
+  await baseSale();
+};
+
+async function erase(table, row) {
+  if (!row || !confirm('এই রেকর্ডটি স্থায়ীভাবে মুছবেন?')) return;
+  if (table === 'customers' && row.due > 0) return toast('বাকি থাকা কাস্টমার মোছা যাবে না।');
+  try {
+    if (mode === 'cloud') {
+      if (table === 'sales') {
+        const { error } = await db.rpc('delete_sale', { p_id: row.id });
+        if (error) throw error;
+      } else {
+        const { data: gone, error } = await db.from(table).delete().eq('id', row.id).select();
+        if (error) throw error;
+        if (!gone.length) throw Error('মোছার অনুমতি নেই');
+      }
+      await loadCloud();
+    } else {
+      if (table === 'sales') {
+        for (const i of row.items || []) { const p = data.products.find(x => x.id === i.id); if (p) p.stock = Number(p.stock) + i.qty; }
+        const c = data.customers.find(x => x.id === row.customer_id); if (c) c.due = Math.max(0, c.due - row.due);
+      }
+      await removeRow(table, row.id);
+    }
+    renderAll(); toast('মুছে ফেলা হয়েছে।');
+  } catch (err) { toast('মোছা যায়নি: ' + err.message); }
+}
+function addDelete(selector, table, list) {
+  document.querySelectorAll(selector).forEach((tr, i) => {
+    const b = document.createElement('button');
+    b.className = 'btn ghost'; b.textContent = '🗑️'; b.title = 'মুছুন';
+    b.onclick = () => erase(table, list[i]);
+    tr.insertCell().append(b);
+  });
+  const head = document.querySelector(selector)?.closest('table').querySelector('thead tr');
+  if (head) head.insertAdjacentHTML('beforeend', '<th>মুছুন</th>');
+}
+const bd = renderDashboard, br = renderReports, bp = renderProducts, bc = renderCustomers, ba = renderAccounts, bj = renderJobs;
+renderDashboard = () => { bd(); addDelete('#page-dashboard tbody tr', 'sales', sortedSales()); };
+renderProducts = () => { bp(); addDelete('#page-products tbody tr', 'products', data.products); };
+renderCustomers = () => { bc(); addDelete('#page-customers tbody tr', 'customers', data.customers); };
+renderJobs = () => { bj(); addDelete('#page-jobs tbody tr', 'jobs', [...data.jobs].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))); };
+renderAccounts = () => {
+  ba();
+  const bodies = document.querySelectorAll('#page-accounts tbody');
+  bodies[0].id = 'exp-rows'; bodies[1].id = 'inc-rows';
+  addDelete('#exp-rows tr', 'expenses', data.expenses); addDelete('#inc-rows tr', 'incomes', data.incomes);
+};
+renderReports = () => {
+  br(); addDelete('#page-reports tbody tr', 'sales', sortedSales());
+  $('#page-reports').insertAdjacentHTML('afterbegin', `<div class="panel" style="margin-bottom:14px"><h3>তারিখ অনুযায়ী রিপোর্ট</h3><div class="chips"><input type="date" id="r-from" value="${today().slice(0, 8)}01"><input type="date" id="r-to" value="${today()}"><button class="btn ghost" id="r-print">প্রিন্ট</button></div><div id="r-out"></div></div>`);
+  const run = () => {
+    const f = $('#r-from').value, t = $('#r-to').value, inRange = a => a.filter(x => x.date >= f && x.date <= t);
+    const s = inRange(data.sales), total = sum(s, x => x.total), cost = sum(s, x => x.cost), inc = sum(inRange(data.incomes), x => x.amount), exp = sum(inRange(data.expenses), x => x.amount);
+    $('#r-out').innerHTML = `${bnDate(f)} – ${bnDate(t)}<br>বিক্রয়: ${money(total)}<br>পণ্যের ক্রয়মূল্য: ${money(cost)}<br>সেবা ও অন্যান্য আয়: ${money(inc)}<br>খরচ: ${money(exp)}<br><b>নিট লাভ: ${money(total - cost + inc - exp)}</b>`;
+  };
+  $('#r-from').onchange = $('#r-to').onchange = run;
+  $('#r-print').onclick = () => printHtml(`<h3>${esc(data.settings.shop_name)}</h3>${$('#r-out').innerHTML}`);
+  run();
+};
+
+const legacyImport = importBackup;
+importBackup = async function (e) {
+  try {
+    const parsed = JSON.parse(await e.target.files[0].text()), d = parsed.data || parsed;
+    if (!Array.isArray(d.sales)) return legacyImport(e);
+    if (!confirm('ব্যাকআপের যে রেকর্ডগুলো নেই সেগুলো যোগ হবে। এগোবেন?')) return;
+    for (const t of CLOUD_TABLES) {
+      const rows = d[t] || [];
+      if (!rows.length) continue;
+      if (mode === 'cloud') {
+        const { error } = await db.from(t).upsert(rows.map(r => ({ ...r, org_id: orgId })), { ignoreDuplicates: true });
+        if (error) throw error;
+      } else {
+        const have = new Set((data[t] || []).map(x => x.id));
+        data[t] = [...(data[t] || []), ...rows.filter(r => !have.has(r.id))];
+      }
+    }
+    if (mode === 'cloud') await loadCloud(); else persist();
+    renderAll(); toast('ব্যাকআপ ফেরত আনা হয়েছে।');
+  } catch (err) { toast('ইমপোর্ট ব্যর্থ: ' + err.message); }
+};
 
 init();
 
