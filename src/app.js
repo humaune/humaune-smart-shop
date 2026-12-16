@@ -791,7 +791,7 @@ function productForm(p = {}) {
   $('#entity-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    const row = { ...p, ...f, id: p.id || id(), buy_price: +f.buy_price, sell_price: +f.sell_price, stock: Math.max(0, Math.floor(+f.stock || 0)), min_stock: +f.min_stock };
+    const row = { ...p, ...f, sku: String(f.sku || '').trim(), id: p.id || id(), buy_price: +f.buy_price, sell_price: +f.sell_price, stock: Math.max(0, Math.floor(+f.stock || 0)), min_stock: +f.min_stock };
     try {
       await saveRow('products', row);
       closeModal();
@@ -1512,6 +1512,43 @@ renderCustomers = function () {
   });
 };
 
+// ===== শুভেচ্ছা বার্তা =====
+const GREET_NAME = 'হুমায়ুন ভাই'; // এখানে নাম বদলানো যাবে
+const GREETINGS = {
+  'সকাল': ['শুভ সকাল', '☀️', 'নতুন দিনের শুভেচ্ছা। আজকের ব্যবসা সফল ও বরকতময় হোক।'],
+  'দুপুর': ['শুভ দুপুর', '🌤️', 'ব্যস্ততার মাঝেও একটু বিশ্রাম আর খাবার ভুলবেন না।'],
+  'বিকাল': ['শুভ বিকাল', '🌇', 'দিনের বাকি সময়টাতেও বিক্রি ভালো হোক, শুভকামনা রইল।'],
+  'সন্ধ্যা': ['শুভ সন্ধ্যা', '🌆', 'দিনভরের পরিশ্রমের জন্য ধন্যবাদ। আজকের হিসাবটা একবার মিলিয়ে নিন।'],
+  'রাত': ['শুভ রাত্রি', '🌙', 'আজকের কাজ শেষে একটু বিশ্রাম নিন, কাল আবার নতুন দিন।']
+};
+document.head.insertAdjacentHTML('beforeend', '<style>#greet{position:fixed;top:78px;right:14px;z-index:60;max-width:290px;background:#fff;border:1px solid #e3e8f2;border-left:4px solid #d4af37;border-radius:14px;padding:12px 34px 12px 14px;box-shadow:0 10px 30px #0b153325;font-size:13px;line-height:1.5;animation:gin .4s}#greet b{display:block;font-size:15px;color:#101c35}#greet button{position:absolute;top:6px;right:8px;border:0;background:none;font-size:15px;cursor:pointer;color:#667}@keyframes gin{from{opacity:0;transform:translateY(-10px)}}@media(max-width:760px){#greet{top:64px;right:8px;max-width:calc(100vw - 16px)}}</style>');
+function greetSlot(h) { return h >= 5 && h < 12 ? 'সকাল' : h >= 12 && h < 16 ? 'দুপুর' : h >= 16 && h < 18 ? 'বিকাল' : h >= 18 && h < 20 ? 'সন্ধ্যা' : 'রাত'; }
+function greet() {
+  if ($('#app').classList.contains('hidden') || $('#greet')) return;
+  const now = new Date(), slot = greetSlot(now.getHours()), key = now.toLocaleDateString('en-CA') + '|' + slot;
+  let seen = null;
+  try { seen = localStorage.getItem('hs_greet'); localStorage.setItem('hs_greet', key); } catch (e) {}
+  if (seen === key) return;
+  const [title, icon, text] = GREETINGS[slot];
+  document.body.insertAdjacentHTML('beforeend', `<div id="greet" role="status"><b>${title}, ${esc(GREET_NAME)}! ${icon}</b>${text}<button type="button" aria-label="বন্ধ করুন">✕</button></div>`);
+  const close = () => $('#greet')?.remove();
+  $('#greet button').onclick = close;
+  setTimeout(close, 7000);
+}
+const prevAllG = renderAll;
+renderAll = function () { prevAllG(); greet(); };
+
+// ===== বাংলায় ত্রুটির কারণ =====
+function friendly(m) {
+  const t = String(m);
+  if (/products_org_sku_unique|duplicate key/i.test(t)) return 'এই পণ্য কোড (SKU) আগে অন্য পণ্যে ব্যবহার হয়েছে। অন্য কোড দিন, অথবা কোডের ঘরটি ফাঁকা রাখুন।';
+  if (/row-level security|permission denied/i.test(t)) return 'এই কাজের অনুমতি আপনার নেই (শুধু মালিক বা ম্যানেজার করতে পারেন)।';
+  if (/failed to fetch|networkerror|load failed/i.test(t)) return 'ইন্টারনেট সংযোগ নেই বা দুর্বল। সংযোগ দেখে আবার চেষ্টা করুন।';
+  if (/jwt|not authenticated/i.test(t)) return 'লগইনের সময় শেষ হয়েছে। পেজ রিফ্রেশ করে আবার লগইন করুন।';
+  return t;
+}
+const baseToast = toast;
+toast = function (m, ...a) { return baseToast(friendly(m), ...a); };
 init();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
