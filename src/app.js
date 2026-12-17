@@ -551,10 +551,9 @@ function renderProducts() {
   $('#page-products').innerHTML = `
     <div class="welcome"><div><h2>পণ্য ও স্টক ব্যবস্থাপনা</h2><div class="muted small">পণ্য, বিক্রয়মূল্য ও বর্তমান মজুদ</div></div><button class="btn primary" data-action="new-product">＋ পণ্য যোগ</button></div>
     <div class="toolbar"><input class="search" id="product-filter" placeholder="পণ্য খুঁজুন…"><span class="pill">মোট ${rows.length} পণ্য</span><span class="pill warn">কম স্টক ${rows.filter(x => x.stock <= x.min_stock).length}</span></div>
-    <div class="table-card">${rows.length ? `<div class="table-wrap"><table><thead><tr><th>পণ্য</th><th>কোড</th><th>ক্রয়মূল্য</th><th>বিক্রয়মূল্য</th><th>স্টক</th><th>অবস্থা</th><th>অ্যাকশন</th></tr></thead><tbody>${rows.map(x => `
+    <div class="table-card">${rows.length ? `<div class="table-wrap"><table><thead><tr><th>পণ্য</th><th>ক্রয়মূল্য</th><th>বিক্রয়মূল্য</th><th>স্টক</th><th>অবস্থা</th><th>অ্যাকশন</th></tr></thead><tbody>${rows.map(x => `
       <tr>
         <td><b>${esc(x.name)}</b></td>
-        <td>${esc(x.sku || '—')}</td>
         <td>${money(x.buy_price)}</td>
         <td>${money(x.sell_price)}</td>
         <td>${x.stock}</td>
@@ -778,7 +777,6 @@ function productForm(p = {}) {
     <form id="entity-form">
       <div class="field"><label>পণ্যের নাম *</label><input name="name" required value="${esc(p.name || '')}"></div>
       <div class="modal-grid">
-        <div class="field"><label>পণ্য কোড / SKU</label><input name="sku" value="${esc(p.sku || '')}"></div>
         <div class="field"><label>ক্যাটাগরি</label><input name="category" value="${esc(p.category || '')}"></div>
         <div class="field"><label>ক্রয়মূল্য (৳) *</label><input name="buy_price" type="number" min="0" step=".01" required value="${p.buy_price || 0}"></div>
         <div class="field"><label>বিক্রয়মূল্য (৳) *</label><input name="sell_price" type="number" min="0" step=".01" required value="${p.sell_price || 0}"></div>
@@ -791,7 +789,7 @@ function productForm(p = {}) {
   $('#entity-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    const row = { ...p, ...f, sku: String(f.sku || '').trim(), id: p.id || id(), buy_price: +f.buy_price, sell_price: +f.sell_price, stock: Math.max(0, Math.floor(+f.stock || 0)), min_stock: +f.min_stock };
+    const row = { ...p, ...f, id: p.id || id(), buy_price: +f.buy_price, sell_price: +f.sell_price, stock: Math.max(0, Math.floor(+f.stock || 0)), min_stock: +f.min_stock };
     try {
       await saveRow('products', row);
       closeModal();
@@ -1205,15 +1203,34 @@ function printHtml(html, size = 'a4') {
   $('#print-area').innerHTML = `<style>@page{size:${size === 'a4' ? 'A4' : size + 'mm auto'};margin:${size === 'a4' ? '12mm' : '2mm'}}</style><div style="${size === 'a4' ? '' : `width:${size - 8}mm`}">${html}</div>`;
   window.print();
 }
+function memoCore(s, size = 'a4') {
+  const th = size !== 'a4', fs = size === '58' ? 11 : size === '80' ? 12 : 14;
+  const items = s.items || [], cu = (data.customers || []).find(x => x.id === s.customer_id);
+  const st = data.settings || {}, due = Number(s.due) || 0;
+  const logo = /^(https?:|data:image)/.test(st.logo_url || '') ? `<img src="${esc(st.logo_url)}" alt="" style="max-height:${th ? 38 : 60}px;display:block;margin:0 auto 6px">` : '';
+  const line = (a, b, strong) => `<tr><td style="padding:3px 0;${strong ? 'font-weight:700' : ''}">${a}</td><td style="text-align:right;${strong ? 'font-weight:700' : ''}">${b}</td></tr>`;
+  const totals = `<table style="width:100%;border-collapse:collapse;font-size:${fs}px">${line('মোট', money(s.total), true)}${line('পরিশোধ' + (s.payment_method ? ` (${esc(s.payment_method)})` : ''), money(s.paid))}${due > 0 ? line('<span style="color:#b42318">বাকি</span>', `<b style="color:#b42318">${money(due)}</b>`) : ''}</table>`;
+  const stamp = due > 0 ? `<div style="border:1.5px solid #b42318;color:#b42318;border-radius:8px;padding:4px 10px;display:inline-block;font-weight:700">বাকি ${money(due)}</div>` : `<div style="border:1.5px solid #067647;color:#067647;border-radius:8px;padding:4px 10px;display:inline-block;font-weight:700">✔ পরিশোধিত</div>`;
+  const foot = `<div style="text-align:center;margin-top:${th ? 8 : 18}px">${stamp}<div style="margin-top:8px;font-weight:700">ধন্যবাদ, আবার আসবেন 🙏</div><div style="font-size:${fs - 2}px;color:#667085">${esc(st.shop_name || '')}</div></div>`;
+  if (th) {
+    return `<div style="font-size:${fs}px;line-height:1.45;color:#000;font-family:inherit">${logo}<div style="text-align:center"><div style="font-size:${fs + 3}px;font-weight:800">${esc(st.shop_name || '')}</div>${esc(st.address || '')}${st.phone ? '<br>📞 ' + esc(st.phone) : ''}</div><div style="border-top:1px dashed #000;border-bottom:1px dashed #000;margin:6px 0;padding:4px 0;text-align:center;font-weight:700">ক্যাশ মেমো</div><div>মেমো: ${esc(s.memo)}<br>তারিখ: ${bnDate(s.date)}<br>ক্রেতা: ${esc(s.customer_name || 'সাধারণ ক্রেতা')}${cu?.phone ? ' (' + esc(cu.phone) + ')' : ''}</div><table style="width:100%;border-collapse:collapse;margin-top:6px;border-top:1px dashed #000">${items.map(i => `<tr><td colspan="2" style="padding-top:4px"><b>${esc(i.name)}</b></td></tr><tr><td style="color:#333">${bnQ(i.qty)} × ${money(i.price)}</td><td style="text-align:right">${money(i.qty * i.price)}</td></tr>`).join('')}</table><div style="border-top:1px dashed #000;margin-top:6px;padding-top:4px">${totals}</div>${foot}</div>`;
+  }
+  return `<div style="font-size:${fs}px;color:#101828;border:1px solid #d0d5dd;border-radius:14px;overflow:hidden;font-family:inherit"><div style="background:#101c35;color:#fff;padding:18px 22px;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact">${logo}<div style="font-size:22px;font-weight:800;color:#f2c14e">${esc(st.shop_name || '')}</div><div style="opacity:.9">${esc(st.address || '')}${st.phone ? ' • 📞 ' + esc(st.phone) : ''}</div></div><div style="padding:18px 22px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px"><div><div style="color:#667085;font-size:12px">ক্রেতা</div><b style="font-size:16px">${esc(s.customer_name || 'সাধারণ ক্রেতা')}</b>${cu?.phone ? '<div>' + esc(cu.phone) + '</div>' : ''}</div><div style="text-align:right"><div style="color:#667085;font-size:12px">ক্যাশ মেমো</div><b style="font-size:16px">${esc(s.memo)}</b><div>${bnDate(s.date)}</div></div></div><table style="width:100%;border-collapse:collapse;border:1px solid #eaecf0"><thead><tr style="background:#f2f4f7;-webkit-print-color-adjust:exact;print-color-adjust:exact"><th style="padding:8px 10px;text-align:left;width:34px">#</th><th style="text-align:left">বিবরণ</th><th>সংখ্যা</th><th style="text-align:right">দর</th><th style="text-align:right;padding-right:10px">টাকা</th></tr></thead><tbody>${items.map((i, n) => `<tr style="border-top:1px solid #eaecf0"><td style="padding:8px 10px">${n + 1}</td><td>${esc(i.name)}</td><td align="center">${bnQ(i.qty)}</td><td align="right">${money(i.price)}</td><td align="right" style="padding-right:10px"><b>${money(i.qty * i.price)}</b></td></tr>`).join('')}</tbody></table><div style="width:min(290px,100%);margin:14px 0 0 auto">${totals}</div>${foot}</div></div>`;
+}
+const bnQ = n => Number(n).toLocaleString('bn-BD');
+function memoHtml(s, size = 'a4') {
+  return `<style>.mm table{min-width:0!important;width:100%;border-collapse:collapse}.mm th,.mm td{font-size:inherit;color:inherit;background:none;border:0;padding:3px 0;font-weight:inherit}.mm th{font-weight:700;color:#475467}.mm [align=right]{text-align:right}.mm [align=center]{text-align:center}</style><div class="mm">${memoCore(s, size)}</div>`;
+}
 function showMemo(s) {
-  const items = s.items || [];
-  const html = `<div style="text-align:center"><b>${esc(data.settings.shop_name)}</b><br>${esc(data.settings.address || '')} ${esc(data.settings.phone || '')}<br>মেমো: ${esc(s.memo)} • ${bnDate(s.date)}<br>${esc(s.customer_name || 'সাধারণ ক্রেতা')}</div><table>${items.map(i => `<tr><td>${esc(i.name)} × ${i.qty}</td><td align="right">${money(i.qty * i.price)}</td></tr>`).join('')}</table><hr>মোট: ${money(s.total)}<br>পরিশোধ: ${money(s.paid)}<br>বাকি: ${money(s.due)}`;
-  modal('ক্যাশ মেমো', `${html}<div class="field"><label>কাগজের মাপ</label><select id="m-size"><option value="a4">A4</option><option value="80">৮০ মিমি</option><option value="58">৫৮ মিমি</option></select></div><div class="chips"><button class="btn primary" id="m-print">প্রিন্ট</button><button class="btn ghost" id="m-wa">WhatsApp</button></div>`);
+  const wrap = z => z === 'a4' ? '' : `width:${z === '80' ? 72 : 48}mm;margin:0 auto;`;
+  modal('ক্যাশ মেমো', `<div class="field"><label>কাগজের মাপ</label><select id="m-size"><option value="a4">A4</option><option value="80">৮০ মিমি</option><option value="58">৫৮ মিমি</option></select></div><div id="m-prev" style="max-height:55vh;overflow:auto;background:#fff;border-radius:12px;padding:8px"></div><div class="chips" style="margin-top:12px"><button class="btn primary" id="m-print">🖨️ প্রিন্ট</button><button class="btn ghost" id="m-wa">WhatsApp</button></div>`);
+  const draw = () => { const z = $('#m-size').value; $('#m-prev').innerHTML = `<div style="${wrap(z)}">${memoHtml(s, z)}</div>`; };
   $('#m-size').value = localStorage.getItem('hs_size') || 'a4';
-  $('#m-print').onclick = () => { localStorage.setItem('hs_size', $('#m-size').value); printHtml(html, $('#m-size').value); };
+  $('#m-size').onchange = draw; draw();
+  $('#m-print').onclick = () => { const z = $('#m-size').value; localStorage.setItem('hs_size', z); printHtml(memoHtml(s, z), z); };
   $('#m-wa').onclick = () => {
     const phone = cleanPhone((data.customers || []).find(c => c.id === s.customer_id)?.phone);
-    const text = [data.settings.shop_name, 'মেমো: ' + s.memo, ...items.map(i => `${i.name} × ${i.qty} = ${money(i.qty * i.price)}`), 'মোট: ' + money(s.total), 'বাকি: ' + money(s.due)].join('\n');
+    const text = [`*${data.settings.shop_name}*`, `মেমো: ${s.memo} | ${bnDate(s.date)}`, '', ...(s.items || []).map(i => `• ${i.name} — ${i.qty} × ${money(i.price)} = ${money(i.qty * i.price)}`), '', `মোট: ${money(s.total)}`, `পরিশোধ: ${money(s.paid)}`, Number(s.due) > 0 ? `বাকি: ${money(s.due)}` : '✔ পরিশোধিত', '', 'ধন্যবাদ, আবার আসবেন 🙏'].join('\n');
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
   };
 }
