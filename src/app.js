@@ -365,9 +365,6 @@ function salesTable(rows) {
   `).join('')}</tbody></table></div>`;
 }
 
-function cartTotalAmount() {
-  return Math.round(cart.reduce((s, x) => s + Number(x.qty) * Number(x.price), 0) * 100) / 100;
-}
 
 function renderPos() {
   const total = cartTotalAmount();
@@ -1206,12 +1203,13 @@ function printHtml(html, size = 'a4') {
   window.print();
 }
 function memoCore(s, size = 'a4') {
+  s = memoView(s);
   const th = size !== 'a4', fs = size === '58' ? 11 : size === '80' ? 12 : 14;
   const items = s.items || [], cu = (data.customers || []).find(x => x.id === s.customer_id);
   const st = data.settings || {}, due = Number(s.due) || 0;
   const logo = /^(https?:|data:image)/.test(st.logo_url || '') ? `<img src="${esc(st.logo_url)}" alt="" style="max-height:${th ? 38 : 60}px;display:block;margin:0 auto 6px">` : '';
   const line = (a, b, strong) => `<tr><td style="padding:3px 0;${strong ? 'font-weight:700' : ''}">${a}</td><td style="text-align:right;${strong ? 'font-weight:700' : ''}">${b}</td></tr>`;
-  const totals = `<table style="width:100%;border-collapse:collapse;font-size:${fs}px">${line('মোট', money(s.total), true)}${line('পরিশোধ' + (s.payment_method ? ` (${esc(s.payment_method)})` : ''), money(s.paid))}${due > 0 ? line('<span style="color:#b42318">বাকি</span>', `<b style="color:#b42318">${money(due)}</b>`) : ''}</table>`;
+  const totals = `<table style="width:100%;border-collapse:collapse;font-size:${fs}px">${s._disc ? line('উপমোট', money(s._sub)) + line('ডিসকাউন্ট', '− ' + money(s._disc)) : ''}${line('মোট', money(s.total), true)}${line('পরিশোধ' + (s.payment_method ? ` (${esc(s.payment_method)})` : ''), money(s.paid))}${due > 0 ? line('<span style="color:#b42318">বাকি</span>', `<b style="color:#b42318">${money(due)}</b>`) : ''}</table>`;
   const stamp = due > 0 ? `<div style="border:1.5px solid #b42318;color:#b42318;border-radius:8px;padding:4px 10px;display:inline-block;font-weight:700">বাকি ${money(due)}</div>` : `<div style="border:1.5px solid #067647;color:#067647;border-radius:8px;padding:4px 10px;display:inline-block;font-weight:700">✔ পরিশোধিত</div>`;
   const foot = `<div style="text-align:center;margin-top:${th ? 8 : 18}px">${stamp}<div style="margin-top:8px;font-weight:700">ধন্যবাদ, আবার আসবেন 🙏</div><div style="font-size:${fs - 2}px;color:#667085">${esc(st.shop_name || '')}</div></div>`;
   if (th) {
@@ -1224,6 +1222,7 @@ function memoHtml(s, size = 'a4') {
   return `<style>.mm table{min-width:0!important;width:100%;border-collapse:collapse}.mm th,.mm td{font-size:inherit;color:inherit;background:none;border:0;padding:3px 0;font-weight:inherit}.mm th{font-weight:700;color:#475467}.mm [align=right]{text-align:right}.mm [align=center]{text-align:center}</style><div class="mm">${memoCore(s, size)}</div>`;
 }
 function showMemo(s) {
+  s = memoView(s);
   const wrap = z => z === 'a4' ? '' : `width:${z === '80' ? 72 : 48}mm;margin:0 auto;`;
   modal('ক্যাশ মেমো', `<div class="field"><label>কাগজের মাপ</label><select id="m-size"><option value="a4">A4</option><option value="80">৮০ মিমি</option><option value="58">৫৮ মিমি</option></select></div><div id="m-prev" style="max-height:55vh;overflow:auto;background:#fff;border-radius:12px;padding:8px"></div><div class="chips" style="margin-top:12px"><button class="btn primary" id="m-print">🖨️ প্রিন্ট</button><button class="btn ghost" id="m-wa">WhatsApp</button></div>`);
   const draw = () => { const z = $('#m-size').value; $('#m-prev').innerHTML = `<div style="${wrap(z)}">${memoHtml(s, z)}</div>`; };
@@ -1232,7 +1231,7 @@ function showMemo(s) {
   $('#m-print').onclick = () => { const z = $('#m-size').value; localStorage.setItem('hs_size', z); printHtml(memoHtml(s, z), z); };
   $('#m-wa').onclick = () => {
     const phone = cleanPhone((data.customers || []).find(c => c.id === s.customer_id)?.phone);
-    const text = [`*${data.settings.shop_name}*`, `মেমো: ${s.memo} | ${bnDate(s.date)}`, '', ...(s.items || []).map(i => `• ${i.name} — ${i.qty} × ${money(i.price)} = ${money(i.qty * i.price)}`), '', `মোট: ${money(s.total)}`, `পরিশোধ: ${money(s.paid)}`, Number(s.due) > 0 ? `বাকি: ${money(s.due)}` : '✔ পরিশোধিত', '', 'ধন্যবাদ, আবার আসবেন 🙏'].join('\n');
+    const text = [`*${data.settings.shop_name}*`, `মেমো: ${s.memo} | ${bnDate(s.date)}`, '', ...(s.items || []).map(i => `• ${i.name} — ${i.qty} × ${money(i.price)} = ${money(i.qty * i.price)}`), '', ...(s._disc ? [`উপমোট: ${money(s._sub)}`, `ডিসকাউন্ট: − ${money(s._disc)}`] : []), `মোট: ${money(s.total)}`, `পরিশোধ: ${money(s.paid)}`, Number(s.due) > 0 ? `বাকি: ${money(s.due)}` : '✔ পরিশোধিত', '', 'ধন্যবাদ, আবার আসবেন 🙏'].join('\n');
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
   };
 }
@@ -1655,6 +1654,54 @@ renderPos = function () {
     if (e.key === 'Enter') { e.preventDefault(); document.querySelector('#page-pos [data-action="cart-add"]:not([disabled])')?.click(); }
   });
 };
+// ===== ডিসকাউন্ট =====
+let discVal = 0, discType = 'tk';
+function subTotalRaw() { return Math.round(cart.reduce((s, x) => s + Number(x.qty) * Number(x.price), 0) * 100) / 100; }
+function discountAmt(sub) {
+  const v = Math.max(0, Number(discVal) || 0), d = discType === 'pct' ? sub * Math.min(v, 100) / 100 : v;
+  return Math.round(Math.min(d, Math.max(0, sub)) * 100) / 100;
+}
+function cartTotalAmount() {
+  const sub = subTotalRaw();
+  return cart.some(x => x.id === 'svc:discount') ? sub : Math.round((sub - discountAmt(sub)) * 100) / 100;
+}
+const prevPos7 = renderPos;
+renderPos = function () {
+  prevPos7();
+  if (!cart.length) { discVal = 0; discType = 'tk'; }
+  const grid = $('#pos-paid')?.closest('.field')?.parentElement;
+  if (!grid) return;
+  grid.insertAdjacentHTML('beforebegin', `<div class="field"><label>ডিসকাউন্ট / ছাড়</label><div style="display:flex;gap:8px"><input id="pos-disc" type="number" min="0" step="0.01" placeholder="০" style="flex:1;min-width:0"><select id="pos-disc-type" style="width:96px;flex:none"><option value="tk">৳ টাকা</option><option value="pct">%</option></select></div><div class="panel-sub" id="pos-disc-note"></div></div>`);
+  $('#pos-disc').value = discVal || ''; $('#pos-disc-type').value = discType;
+  const refresh = () => {
+    const sub = subTotalRaw(), d = discountAmt(sub), t = cartTotalAmount();
+    $('#pos-disc-note').textContent = d > 0 ? `উপমোট ${money(sub)} − ছাড় ${money(d)}` : '';
+    $('#cart-total').textContent = money(t);
+    if (!paidTyped) $('#pos-paid').value = t;
+    $('#cart-due-preview').textContent = `বাকি থাকবে: ${money(Math.max(0, t - Number($('#pos-paid').value || 0)))}`;
+    $('#pos-given')?.dispatchEvent(new Event('input'));
+  };
+  $('#pos-disc').oninput = e => { discVal = e.target.value; refresh(); };
+  $('#pos-disc-type').onchange = e => { discType = e.target.value; refresh(); };
+  refresh();
+};
+const prevSale7 = completeSale;
+completeSale = async function () {
+  const d = discountAmt(subTotalRaw());
+  if (cart.length && d > 0) cart.push({ id: 'svc:discount', name: 'ডিসকাউন্ট' + (discType === 'pct' ? ` (${bnQ(discVal)}%)` : ''), price: -d, buy_price: 0, qty: 1, service: true });
+  try { await prevSale7(); }
+  finally {
+    const i = cart.findIndex(x => x.id === 'svc:discount');
+    if (i >= 0) cart.splice(i, 1); else { discVal = 0; discType = 'tk'; }
+  }
+};
+function memoView(s) {
+  if (s._v) return s;
+  const it = s.items || [], d = it.find(x => x.id === 'svc:discount');
+  if (!d) return { ...s, _v: 1 };
+  const items = it.filter(x => x !== d);
+  return { ...s, items, _v: 1, _disc: Math.abs(d.price * d.qty), _sub: items.reduce((a, x) => a + x.qty * x.price, 0) };
+}
 init();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
