@@ -55,6 +55,7 @@ function toast(t) {
   $('#toast-root').append(el);
   setTimeout(() => el.remove(), 3200);
 }
+function norm(t) { return String(t || '').toLowerCase().replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)); }
 function id() {
   return crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
 }
@@ -306,7 +307,7 @@ function renderDashboard() {
         <div class="chart">
           ${last7.map(x => `
             <div class="bar-col">
-              <span class="bar-val">${x.val > 0 ? '৳' + Math.round(x.val) : ''}</span>
+              <span class="bar-val">${x.val > 0 ? Math.round(x.val).toLocaleString('bn-BD') : ''}</span>
               <div class="bar" title="${money(x.val)}" style="height:${Math.max(4, (x.val / maxVal) * 78)}%"></div>
               <span class="bar-label">${x.label}</span>
             </div>
@@ -403,7 +404,7 @@ function renderPos() {
 }
 
 function productTiles(q = '') {
-  const list = (data.products || []).filter(p => (p.name + ' ' + (p.sku || '')).toLowerCase().includes(q.toLowerCase()));
+  const list = (data.products || []).filter(p => norm(p.name + ' ' + (p.sku || '')).includes(norm(q)));
   if (!list.length) return '<div class="empty">পণ্য পাওয়া যায়নি। আগে পণ্য যোগ করুন।</div>';
   return list.map(p => `
     <button class="quick-link" data-action="cart-add" data-id="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>
@@ -791,6 +792,7 @@ function productForm(p = {}) {
     const f = Object.fromEntries(new FormData(e.target));
     const row = { ...p, ...f, id: p.id || id(), buy_price: +f.buy_price, sell_price: +f.sell_price, stock: Math.max(0, Math.floor(+f.stock || 0)), min_stock: +f.min_stock };
     try {
+      if (!p.id && data.products.some(x => norm(x.name) === norm(row.name)) && !confirm('এই নামে একটি পণ্য আগেই আছে। তবুও নতুন পণ্য যোগ করবেন?')) return;
       await saveRow('products', row);
       closeModal();
       renderAll();
@@ -1409,8 +1411,8 @@ renderAll = function () {
 const prevForm = productForm;
 productForm = function (p = {}) {
   prevForm(p);
-  const list = [...new Set(['স্টেশনারি', 'শিক্ষা উপকরণ', 'কম্পিউটার সামগ্রী', 'প্রিন্টিং সামগ্রী', 'অন্যান্য', ...data.products.map(x => x.category).filter(Boolean)])];
-  $('#entity-form [name=category]').outerHTML = `<select name="category" required><option value="">ক্যাটাগরি বাছুন</option>${list.map(c => `<option ${c === p.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
+  const list = [...new Set(['স্টেশনারি', ...data.products.map(x => x.category).filter(Boolean)])];
+  $('#entity-form [name=category]').outerHTML = `<input name="category" required list="cat-list" autocomplete="off" placeholder="বাছুন বা নতুন লিখুন" value="${esc(p.category || '')}"><datalist id="cat-list">${list.map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
 };
 
 // ===== আপডেট ৩: সেবা কার্টে, সরাসরি প্রিন্ট =====
@@ -1566,6 +1568,93 @@ function friendly(m) {
 }
 const baseToast = toast;
 toast = function (m, ...a) { return baseToast(friendly(m), ...a); };
+// ===== আরও মসৃণ ও স্মার্ট =====
+document.head.insertAdjacentHTML('beforeend', '<style>.panel{min-width:0}.chart{gap:6px}.bar-col{min-width:0}.bar-val{font-size:9px;white-space:nowrap}.cat-hide{display:none!important}.chipbar{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.chipbar button{border:1px solid #d0d5dd;background:#fff;border-radius:999px;padding:6px 12px;cursor:pointer;font-size:12px}.chipbar button.on{background:#101c35;color:#fff;border-color:#101c35}</style>');
+let catFilter = '', lowOnly = false, debtOnly = false;
+function chipRow(items, current, onPick) {
+  const bar = document.createElement('div');
+  bar.className = 'chipbar';
+  items.forEach(([key, label]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.className = key === current ? 'on' : '';
+    b.onclick = () => onPick(key);
+    bar.append(b);
+  });
+  return bar;
+}
+function manageCategories() {
+  const counts = {};
+  data.products.forEach(p => { const c = p.category || ''; counts[c] = (counts[c] || 0) + 1; });
+  const cats = Object.keys(counts).sort((a, b) => a.localeCompare(b, 'bn'));
+  modal('ক্যাটাগরি পরিচালনা', `<p class="muted small">নাম বদলালে ওই ক্যাটাগরির সব পণ্য নতুন নামে যাবে। দুটি ক্যাটাগরিকে একই নাম দিলে মিলে এক হয়ে যাবে।</p><form id="entity-form">${cats.map((c, i) => `<div class="field"><label>${esc(c || 'ক্যাটাগরি ছাড়া')} — ${counts[c]}টি পণ্য</label><input name="c${i}" value="${esc(c)}" placeholder="ক্যাটাগরির নাম"></div>`).join('')}<button class="btn primary full">সেভ করুন</button></form>`);
+  $('#entity-form').onsubmit = async e => {
+    e.preventDefault();
+    const map = {}; cats.forEach((c, i) => map[c] = e.target.elements['c' + i].value.trim());
+    const changed = data.products.filter(p => (map[p.category || ''] ?? p.category) !== (p.category || '')).map(p => ({ ...p, category: map[p.category || ''] }));
+    if (!changed.length) return closeModal();
+    try {
+      if (mode === 'cloud') {
+        const { error } = await db.from('products').upsert(changed.map(p => ({ ...p, org_id: orgId })));
+        if (error) throw error;
+        await loadCloud();
+      } else {
+        changed.forEach(n => { const i = data.products.findIndex(p => p.id === n.id); data.products[i] = n; });
+        persist();
+      }
+      closeModal(); renderAll(); toast(`${changed.length}টি পণ্যের ক্যাটাগরি হালনাগাদ হয়েছে।`);
+    } catch (err) { toast(err.message); }
+  };
+}
+const prevProd6 = renderProducts;
+renderProducts = function () {
+  prevProd6();
+  const cats = [...new Set(data.products.map(p => p.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'bn'));
+  const card = $('#page-products .table-card');
+  if (!card) return;
+  const apply = () => document.querySelectorAll('#page-products tbody tr').forEach((tr, i) => {
+    const p = data.products[i];
+    tr.classList.toggle('cat-hide', !p || (catFilter && p.category !== catFilter) || (lowOnly && !(p.stock <= p.min_stock)));
+  });
+  const bar = chipRow([['', 'সব'], ...cats.map(c => [c, c]), ['__low', '⚠️ কম স্টক']], lowOnly ? '__low' : catFilter, k => { lowOnly = k === '__low'; catFilter = lowOnly ? '' : k; renderProducts(); });
+  const manage = document.createElement('button');
+  manage.type = 'button'; manage.textContent = '⚙️ ক্যাটাগরি পরিচালনা'; manage.onclick = manageCategories;
+  bar.append(manage);
+  card.before(bar); apply();
+  $('#product-filter').addEventListener('input', e => {
+    const q = norm(e.target.value.trim());
+    document.querySelectorAll('#page-products tbody tr').forEach(tr => { tr.style.display = norm(tr.textContent).includes(q) ? '' : 'none'; });
+  });
+};
+const prevCust6 = renderCustomers;
+renderCustomers = function () {
+  prevCust6();
+  const card = $('#page-customers .table-card');
+  if (!card) return;
+  const box = document.createElement('div');
+  box.className = 'toolbar';
+  box.innerHTML = '<input class="search" id="cust-filter" placeholder="নাম বা মোবাইল দিয়ে খুঁজুন…"><button type="button" class="btn ghost" id="cust-debt">শুধু বাকি আছে</button>';
+  card.before(box);
+  const apply = () => {
+    const q = norm($('#cust-filter').value.trim());
+    document.querySelectorAll('#page-customers tbody tr').forEach((tr, i) => {
+      const c = data.customers[i];
+      tr.style.display = c && norm(c.name + ' ' + (c.phone || '')).includes(q) && (!debtOnly || c.due > 0) ? '' : 'none';
+    });
+    $('#cust-debt').classList.toggle('primary', debtOnly);
+  };
+  $('#cust-filter').oninput = apply;
+  $('#cust-debt').onclick = () => { debtOnly = !debtOnly; apply(); };
+  apply();
+};
+const prevPos6 = renderPos;
+renderPos = function () {
+  prevPos6();
+  const s = $('#pos-search');
+  if (s && innerWidth > 760 && !document.querySelector('.modal-backdrop')) s.focus();
+  s?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); document.querySelector('#page-pos [data-action="cart-add"]:not([disabled])')?.click(); }
+  });
+};
 init();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
