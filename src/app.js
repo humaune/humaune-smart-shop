@@ -382,7 +382,7 @@ function renderPos() {
         <div class="field"><label>কাস্টমার</label><select id="pos-customer"><option value="">সাধারণ ক্রেতা</option>${(data.customers || []).map(c => `<option value="${c.id}">${esc(c.name)} ${c.due > 0 ? '(বাকি ' + money(c.due) + ')' : ''}</option>`).join('')}</select></div>
         <div class="modal-grid">
           <div class="field"><label>পরিশোধ (৳)</label><input id="pos-paid" type="number" min="0" step="0.01" value="${total}"></div>
-          <div class="field"><label>পেমেন্ট মাধ্যম</label><select id="pos-method"><option>নগদ</option><option>bKash</option><option>Nagad</option><option>ব্যাংক</option></select></div>
+          <div class="field"><label>পেমেন্ট মাধ্যম</label><select id="pos-method"><option>নগদ</option><option>bKash</option><option>Nagad</option><option>রকেট</option><option>উপায়</option><option>ব্যাংক</option></select></div>
         </div>
         <div class="panel-head"><b>সর্বমোট</b><strong id="cart-total">${money(total)}</strong></div>
         <div class="panel-sub" id="cart-due-preview" style="margin-bottom:10px">বাকি থাকবে: ${money(0)}</div>
@@ -610,7 +610,7 @@ function renderAccounts() {
   const due = sum(data.customers, x => x.due);
   const otherIncome = sum(data.incomes, x => x.amount);
 
-  const methods = ['নগদ', 'bKash', 'Nagad', 'ব্যাংক'];
+  const methods = [...new Set(['নগদ', 'bKash', 'Nagad', 'রকেট', 'উপায়', 'ব্যাংক', ...(data.sales || []).map(x => x.payment_method).filter(Boolean)])];
   const methodSummary = methods.map(m => {
     const sPaid = sum((data.sales || []).filter(x => (x.payment_method || 'নগদ') === m), x => x.paid);
     const dPaid = sum((data.due_collections || []).filter(x => (x.method || 'নগদ') === m), x => x.amount);
@@ -1702,6 +1702,57 @@ function memoView(s) {
   const items = it.filter(x => x !== d);
   return { ...s, items, _v: 1, _disc: Math.abs(d.price * d.qty), _sub: items.reduce((a, x) => a + x.qty * x.price, 0) };
 }
+// ===== সারাংশ প্রিন্ট (আজ বা যেকোনো সময়কাল) =====
+function summaryData(from, to) {
+  const inR = a => (a || []).filter(x => x.date >= from && x.date <= to);
+  const sales = inR(data.sales), cols = inR(data.due_collections), inc = inR(data.incomes), exps = inR(data.expenses);
+  const isDisc = i => i.id === 'svc:discount';
+  const disc = sum(sales, s => sum((s.items || []).filter(isDisc), i => Math.abs(i.price * i.qty)));
+  const methods = {}, add = (m, v) => { m = m || 'নগদ'; methods[m] = (methods[m] || 0) + Number(v || 0); };
+  sales.forEach(s => add(s.payment_method, s.paid)); cols.forEach(c => add(c.method, c.amount));
+  const items = {};
+  sales.forEach(s => (s.items || []).filter(i => !isDisc(i)).forEach(i => { const k = i.name; items[k] = items[k] || { qty: 0, amt: 0 }; items[k].qty += i.qty; items[k].amt += i.qty * i.price; }));
+  const cats = {}; exps.forEach(e => { const k = e.category || 'অন্যান্য'; cats[k] = (cats[k] || 0) + Number(e.amount); });
+  const total = sum(sales, x => x.total), cost = sum(sales, x => x.cost), expT = sum(exps, x => x.amount), incT = sum(inc, x => x.amount), colT = sum(cols, x => x.amount), paid = sum(sales, x => x.paid);
+  return { n: sales.length, total, disc, paid, newDue: sum(sales, x => x.due), colT, incT, expT, cats, methods, items,
+    cashIn: paid + colT + incT, net: total - cost + incT - expT, due: sum(data.customers, c => c.due) };
+}
+function summaryHtml(from, to, size = 'a4') {
+  const d = summaryData(from, to), th = size !== 'a4', fs = size === '58' ? 11 : size === '80' ? 12 : 14, st = data.settings || {};
+  const row = (a, b, o = {}) => `<tr><td style="${o.b ? 'font-weight:700;' : ''}${o.c ? 'color:' + o.c + ';' : ''}">${a}</td><td style="text-align:right;${o.b ? 'font-weight:700;' : ''}${o.c ? 'color:' + o.c + ';' : ''}">${b}</td></tr>`;
+  const sec = (t, rows) => `<div style="margin-top:${th ? 8 : 16}px;font-weight:700;${th ? 'border-top:1px dashed #000;padding-top:4px' : 'color:#101c35;border-bottom:2px solid #f2c14e;padding-bottom:3px'}">${t}</div><table>${rows}</table>`;
+  const top = Object.entries(d.items).sort((a, b) => b[1].amt - a[1].amt).slice(0, 5).map(([n, v]) => row(`${esc(n)} × ${bnQ(v.qty)}`, money(v.amt))).join('');
+  const range = from === to ? bnDate(from) : `${bnDate(from)} – ${bnDate(to)}`;
+  return `<style>.mm table{min-width:0!important;width:100%;border-collapse:collapse}.mm td{font-size:inherit;color:inherit;background:none;border:0;padding:${th ? 2 : 4}px 0}</style><div class="mm" style="font-size:${fs}px;color:#101828;${th ? 'line-height:1.45' : ''}">
+  <div style="text-align:center;${th ? '' : 'background:#101c35;color:#fff;padding:16px;border-radius:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact'}"><div style="font-size:${fs + 6}px;font-weight:800;${th ? '' : 'color:#f2c14e'}">${esc(st.shop_name || '')}</div><div>${th ? '' : 'দৈনিক '}হিসাবের সারাংশ</div><div style="font-weight:700">${range}</div></div>
+  ${sec('বিক্রয়', row(`বিক্রয়ের সংখ্যা`, bnQ(d.n) + 'টি') + row('মোট বিক্রয়', money(d.total), { b: 1 }) + (d.disc ? row('এর মধ্যে ছাড় দেওয়া হয়েছে', money(d.disc)) : '') + row('নগদ/মাধ্যমে পরিশোধ', money(d.paid)) + row('নতুন বাকি', money(d.newDue), { c: d.newDue ? '#b42318' : '' }))}
+  ${sec('আদায় ও আয়', row('বাকি আদায়', money(d.colT)) + row('সেবা ও অন্যান্য আয়', money(d.incT)) + row('মোট আদায় ও আয়', money(d.cashIn), { b: 1 }) + Object.entries(d.methods).filter(([, v]) => v).map(([m, v]) => row('• ' + esc(m), money(v))).join(''))}
+  ${sec('খরচ', row('মোট খরচ', money(d.expT), { b: 1, c: '#b42318' }) + Object.entries(d.cats).map(([c, v]) => row('• ' + esc(c), money(v))).join(''))}
+  ${sec('ফলাফল', row('আয় − খরচ (আদায় ভিত্তিক)', money(d.cashIn - d.expT), { b: 1 }) + row('আনুমানিক নিট লাভ', money(d.net), { b: 1, c: d.net < 0 ? '#b42318' : '#067647' }) + row('বর্তমান মোট বাকি (সব কাস্টমার)', money(d.due)))}
+  ${top ? sec('সর্বাধিক বিক্রিত', top) : ''}
+  <div style="margin-top:${th ? 8 : 18}px;text-align:center;color:#667085;font-size:${fs - 2}px">প্রিন্টের সময়: ${new Date().toLocaleString('bn-BD')}</div></div>`;
+}
+function showSummary(from, to) {
+  const wrap = z => z === 'a4' ? '' : `width:${z === '80' ? 72 : 48}mm;margin:0 auto;`;
+  modal('হিসাবের সারাংশ', `<div class="modal-grid"><div class="field"><label>থেকে</label><input type="date" id="sm-from" value="${from}"></div><div class="field"><label>পর্যন্ত</label><input type="date" id="sm-to" value="${to}"></div></div><div class="field"><label>কাগজের মাপ</label><select id="sm-size"><option value="a4">A4</option><option value="80">৮০ মিমি</option><option value="58">৫৮ মিমি</option></select></div><div id="sm-prev" style="max-height:50vh;overflow:auto;background:#fff;border-radius:12px;padding:10px"></div><div class="chips" style="margin-top:12px"><button class="btn primary" id="sm-print">🖨️ প্রিন্ট</button></div>`);
+  $('#sm-size').value = localStorage.getItem('hs_size') || 'a4';
+  const draw = () => { const f = $('#sm-from').value || from, t = $('#sm-to').value || to, z = $('#sm-size').value; $('#sm-prev').innerHTML = `<div style="${wrap(z)}">${summaryHtml(f, t < f ? f : t, z)}</div>`; };
+  ['#sm-from', '#sm-to', '#sm-size'].forEach(q => $(q).onchange = draw); draw();
+  $('#sm-print').onclick = () => { const f = $('#sm-from').value || from, t = $('#sm-to').value || to, z = $('#sm-size').value; printHtml(summaryHtml(f, t < f ? f : t, z), z); };
+}
+const prevDash8 = renderDashboard;
+renderDashboard = function () {
+  prevDash8();
+  const b = document.createElement('button');
+  b.className = 'btn ghost'; b.textContent = '🖨️ আজকের সারাংশ'; b.onclick = () => showSummary(today(), today());
+  $('#page-dashboard .welcome')?.append(b);
+};
+const prevReports8 = renderReports;
+renderReports = function () {
+  prevReports8();
+  const b = $('#r-print');
+  if (b) { b.textContent = '🖨️ সারাংশ প্রিন্ট'; b.onclick = () => showSummary($('#r-from').value, $('#r-to').value); }
+};
 init();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
