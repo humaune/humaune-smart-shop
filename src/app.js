@@ -43,7 +43,7 @@ const titles = {
   settings: 'সেটিংস'
 };
 
-const CLOUD_TABLES = ['products', 'customers', 'sales', 'expenses', 'incomes', 'due_collections', 'purchases', 'jobs', 'legacy_history'];
+const CLOUD_TABLES = ['products', 'customers', 'sales', 'expenses', 'incomes', 'due_collections', 'purchases', 'jobs', 'legacy_history', 'supplier_payments', 'day_closings'];
 
 function esc(v = '') {
   return String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -110,7 +110,7 @@ async function loadCloud() {
       if (r.data.length < 1000) break;
     }
     if (error) {
-      if (t === 'jobs' || t === 'legacy_history') {
+      if (['jobs', 'legacy_history', 'supplier_payments', 'day_closings'].includes(t)) {
         data[t] = data[t] || [];
         continue;
       }
@@ -895,11 +895,14 @@ function purchaseForm() {
         <div class="field"><label>সরবরাহকারী</label><input name="supplier" placeholder="সরবরাহকারীর নাম"></div>
       </div>
       <div class="field"><label>ক্রয়ের তারিখ</label><input name="date" type="date" value="${today()}" required></div>
+      <div class="field"><label>এখন কত টাকা দিলেন (৳)</label><input name="paid" type="number" min="0" step=".01" placeholder="ফাঁকা = পুরো টাকা দিয়েছেন"><div class="panel-sub" id="p-due"></div></div>
       <label style="display:flex;gap:8px;margin:8px 0"><input type="checkbox" name="upd" checked> পণ্যের ক্রয়মূল্য এই দামে হালনাগাদ করুন</label>
       <button class="btn primary full">ক্রয় সেভ ও স্টক বৃদ্ধি</button>
     </form>
   `);
   const form = $('#entity-form'), productSelect = $('#purchase-product'), categoryInput = $('#purchase-category'), costInput = form.elements.unit_cost;
+  const upd9 = () => { const t = (+form.elements.qty.value || 0) * (+costInput.value || 0), pd = form.elements.paid.value === '' ? t : +form.elements.paid.value; $('#p-due').textContent = t ? (pd < t ? 'বাকি থাকবে: ' + money(t - pd) : 'মোট: ' + money(t)) : ''; };
+  ['qty', 'unit_cost', 'paid'].forEach(n => form.elements[n].addEventListener('input', upd9));
   productSelect.addEventListener('change', () => {
     const p = (data.products || []).find(x => x.id === productSelect.value);
     if (p) {
@@ -913,6 +916,9 @@ function purchaseForm() {
     const p = (data.products || []).find(x => x.id === f.product_id);
     const qty = Number(f.qty), cost = Number(f.unit_cost);
     if (!p || !Number.isInteger(qty) || qty <= 0 || !Number.isFinite(cost) || cost < 0) return toast('সঠিক পণ্য, পরিমাণ ও ক্রয়মূল্য দিন।');
+    const tot9 = qty * cost, paid = f.paid === '' ? tot9 : Math.round(Number(f.paid) * 100) / 100;
+    if (!(paid >= 0) || paid > tot9) return toast('পরিশোধ ০ থেকে মোট টাকার মধ্যে হতে হবে।');
+    if (paid < tot9 && !f.supplier.trim()) return toast('বাকিতে কিনলে সরবরাহকারীর নাম লিখুন।');
     const purchase = {
       id: id(),
       date: f.date || today(),
@@ -923,7 +929,8 @@ function purchaseForm() {
       qty,
       unit_cost: cost,
       total: qty * cost,
-      supplier: f.supplier.trim()
+      supplier: f.supplier.trim(),
+      paid
     };
     try {
       if (mode === 'cloud') {
@@ -1392,7 +1399,7 @@ renderPos = function () {
 document.addEventListener('submit', e => {
   const f = e.target;
   if (f.dataset.busy) { e.preventDefault(); e.stopPropagation(); return; }
-  f.dataset.busy = '1'; setTimeout(() => delete f.dataset.busy, 800);
+  f.dataset.busy = '1'; setTimeout(() => delete f.dataset.busy, 450);
 }, true);
 const prevSale = completeSale;
 let selling = false;
@@ -1562,6 +1569,7 @@ function friendly(m) {
   if (/products_org_sku_unique|duplicate key/i.test(t)) return 'এই পণ্য কোড (SKU) আগে অন্য পণ্যে ব্যবহার হয়েছে। অন্য কোড দিন, অথবা কোডের ঘরটি ফাঁকা রাখুন।';
   if (/row-level security|permission denied/i.test(t)) return 'এই কাজের অনুমতি আপনার নেই (শুধু মালিক বা ম্যানেজার করতে পারেন)।';
   if (/failed to fetch|networkerror|load failed/i.test(t)) return 'ইন্টারনেট সংযোগ নেই বা দুর্বল। সংযোগ দেখে আবার চেষ্টা করুন।';
+  if (/supplier_payments|day_closings|schema cache|does not exist/i.test(t)) return 'ডেটাবেসে নতুন টেবিল নেই। Supabase-এ 04_supplier_cash.sql চালান।';
   if (/jwt|not authenticated/i.test(t)) return 'লগইনের সময় শেষ হয়েছে। পেজ রিফ্রেশ করে আবার লগইন করুন।';
   return t;
 }
@@ -1752,6 +1760,101 @@ renderReports = function () {
   prevReports8();
   const b = $('#r-print');
   if (b) { b.textContent = '🖨️ সারাংশ প্রিন্ট'; b.onclick = () => showSummary($('#r-from').value, $('#r-to').value); }
+};
+// ===== সরবরাহকারীর বাকি · হিসাব সম্পাদনা ও তারিখ ফিল্টার · দিনশেষ ক্যাশ মিলানো =====
+const prevAll9 = renderAll;
+renderAll = function () { ['supplier_payments', 'day_closings'].forEach(t => data[t] = data[t] || []); prevAll9(); };
+const paidOf = p => p.paid == null ? Number(p.total) : Number(p.paid);
+const r2 = n => Math.round(n * 100) / 100;
+function supplierDues() {
+  const m = {};
+  (data.purchases || []).forEach(p => { const k = String(p.supplier || '').trim(); if (k) m[k] = (m[k] || 0) + Number(p.total) - paidOf(p); });
+  (data.supplier_payments || []).forEach(x => { const k = String(x.supplier || '').trim(); m[k] = (m[k] || 0) - Number(x.amount); });
+  return Object.entries(m).map(([name, due]) => ({ name, due: r2(due) })).filter(x => x.due > 0).sort((a, b) => b.due - a.due);
+}
+function paySupplier(name, due) {
+  modal('সরবরাহকারীকে টাকা দিলাম', `<form id="entity-form"><p><b>${esc(name)}</b> — বর্তমান বাকি ${money(due)}</p><div class="field"><label>কত টাকা দিলেন (৳) *</label><input name="amount" type="number" min=".01" max="${due}" step=".01" value="${due}" required></div><div class="modal-grid"><div class="field"><label>তারিখ</label><input name="date" type="date" value="${today()}"></div><div class="field"><label>মাধ্যম</label><select name="method"><option>নগদ</option><option>bKash</option><option>Nagad</option><option>ব্যাংক</option></select></div></div><button class="btn primary full">সেভ করুন</button></form>`);
+  $('#entity-form').onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target)), amount = r2(+f.amount);
+    if (!(amount > 0) || amount > due + 0.001) return toast('টাকা ০-এর বেশি এবং বাকির বেশি হবে না।');
+    try { await saveRow('supplier_payments', { id: id(), date: f.date || today(), supplier: name, amount, method: f.method }); closeModal(); renderAll(); toast('সরবরাহকারীর পরিশোধ সেভ হয়েছে।'); } catch (err) { toast(err.message); }
+  };
+}
+const prevPur9 = renderPurchases;
+renderPurchases = function () {
+  prevPur9();
+  const list = [...(data.purchases || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const th = document.querySelector('#page-purchases thead tr'); if (th) th.insertAdjacentHTML('beforeend', '<th>বাকি</th>');
+  document.querySelectorAll('#page-purchases tbody tr').forEach((tr, i) => { const d = r2(Number(list[i].total) - paidOf(list[i])); tr.insertAdjacentHTML('beforeend', `<td style="${d > 0 ? 'color:#b42318;font-weight:700' : ''}">${d > 0 ? money(d) : '—'}</td>`); });
+  const dues = supplierDues(), pays = [...(data.supplier_payments || [])].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
+  $('#page-purchases .table-card').insertAdjacentHTML('beforebegin', `<div class="panel" style="margin-bottom:14px"><h3>সরবরাহকারীর বাকি — মোট ${money(sum(dues, x => x.due))}</h3>${dues.length ? dues.map((x, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f0f2f6"><span>${esc(x.name)}</span><span><b style="color:#b42318">${money(x.due)}</b> <button class="btn primary" data-sup="${i}">টাকা দিলাম</button></span></div>`).join('') : '<div class="muted small">কোনো সরবরাহকারীর বাকি নেই।</div>'}${pays.length ? `<div class="muted small" style="margin-top:10px">সাম্প্রতিক পরিশোধ:</div>${pays.map((p, i) => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>${bnDate(p.date)} • ${esc(p.supplier)} • ${esc(p.method || 'নগদ')}</span><span>${money(p.amount)} <button class="btn ghost" data-spdel="${p.id}" title="মুছুন">🗑️</button></span></div>`).join('')}` : ''}</div>`);
+  document.querySelectorAll('[data-sup]').forEach(b => b.onclick = () => paySupplier(dues[b.dataset.sup].name, dues[b.dataset.sup].due));
+  document.querySelectorAll('[data-spdel]').forEach(b => b.onclick = () => erase('supplier_payments', data.supplier_payments.find(x => x.id === b.dataset.spdel)));
+};
+
+let accFrom = '', accTo = '';
+function editEntry(table, row) {
+  const cats = [...new Set([...(data[table] || []).map(x => x.category).filter(Boolean), 'অন্যান্য'])];
+  modal(table === 'expenses' ? 'খরচ সম্পাদনা' : 'আয় সম্পাদনা', `<form id="entity-form"><div class="field"><label>বিবরণ *</label><input name="note" required value="${esc(row.note || '')}"></div><div class="modal-grid"><div class="field"><label>ক্যাটাগরি</label><input name="category" list="ee-cats" value="${esc(row.category || '')}"><datalist id="ee-cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div><div class="field"><label>তারিখ</label><input name="date" type="date" value="${esc(row.date || today())}"></div></div><div class="field"><label>পরিমাণ (৳) *</label><input name="amount" type="number" min=".01" step=".01" required value="${row.amount}"></div><button class="btn primary full">সেভ করুন</button></form>`);
+  $('#entity-form').onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    try { await saveRow(table, { ...row, ...f, amount: +f.amount }); closeModal(); renderAll(); toast('সংশোধন সেভ হয়েছে।'); } catch (err) { toast(err.message); }
+  };
+}
+const prevAcc9 = renderAccounts;
+renderAccounts = function () {
+  prevAcc9();
+  [['#exp-rows tr', 'expenses'], ['#inc-rows tr', 'incomes']].forEach(([sel, t]) => document.querySelectorAll(sel).forEach((tr, i) => {
+    const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = '✏️'; b.title = 'সম্পাদনা';
+    b.onclick = () => editEntry(t, data[t][i]); tr.lastElementChild.prepend(b, ' ');
+  }));
+  $('#page-accounts').insertAdjacentHTML('afterbegin', `<div class="panel" style="margin-bottom:14px"><div class="chips"><input type="date" id="af-from" value="${accFrom}"><input type="date" id="af-to" value="${accTo}"><button class="btn ghost" data-q="today">আজ</button><button class="btn ghost" data-q="month">এই মাস</button><button class="btn ghost" data-q="all">সব</button></div><div id="af-note" class="muted small"></div></div>`);
+  const apply = () => {
+    accFrom = $('#af-from').value; accTo = $('#af-to').value;
+    const inR = x => (!accFrom || x.date >= accFrom) && (!accTo || x.date <= accTo), bodies = document.querySelectorAll('#page-accounts tbody');
+    [[bodies[0], data.expenses], [bodies[1], data.incomes], [bodies[2], data.due_collections]].forEach(([tb, list]) => tb && [...tb.rows].forEach((tr, i) => tr.classList.toggle('cat-hide', !(list[i] && inR(list[i])))));
+    $('#af-note').textContent = accFrom || accTo ? `এই সময়ে: খরচ ${money(sum(data.expenses.filter(inR), x => x.amount))} • অন্যান্য আয় ${money(sum(data.incomes.filter(inR), x => x.amount))} • বাকি আদায় ${money(sum(data.due_collections.filter(inR), x => x.amount))}` : '';
+  };
+  $('#af-from').onchange = $('#af-to').onchange = apply;
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+    const t = today(), q = b.dataset.q;
+    $('#af-from').value = q === 'today' ? t : q === 'month' ? t.slice(0, 8) + '01' : ''; $('#af-to').value = q === 'all' ? '' : t; apply();
+  });
+  apply();
+};
+
+function closingCalc(date, opening) {
+  const on = a => (a || []).filter(x => x.date === date), cash = m => !m || m === 'নগদ';
+  const v = { opening, cashSales: sum(on(data.sales).filter(s => cash(s.payment_method)), s => s.paid), cashCols: sum(on(data.due_collections).filter(c => cash(c.method)), c => c.amount),
+    inc: sum(on(data.incomes), x => x.amount), exp: sum(on(data.expenses), x => x.amount), buy: sum(on(data.purchases), p => paidOf(p)), sup: sum(on(data.supplier_payments).filter(x => cash(x.method)), x => x.amount) };
+  v.expected = r2(v.opening + v.cashSales + v.cashCols + v.inc - v.exp - v.buy - v.sup); return v;
+}
+function showClosing(date = today()) {
+  const prev = [...data.day_closings].filter(c => c.date < date).sort((a, b) => b.date.localeCompare(a.date))[0], saved = data.day_closings.find(c => c.date === date);
+  const open0 = saved ? saved.opening : (prev ? prev.counted : 0), hist = [...data.day_closings].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  modal('দিনশেষ ক্যাশ মিলান', `<form id="entity-form"><div class="field"><label>তারিখ</label><input type="date" name="date" value="${date}"></div><div class="field"><label>দিনের শুরুতে ক্যাশ বাক্সে ছিল (৳)</label><input name="opening" type="number" step=".01" value="${open0}"></div><div id="cl-lines" style="margin:8px 0"></div><div class="field"><label>এখন বাক্সে আসলে কত টাকা আছে (গুনে লিখুন) *</label><input name="counted" type="number" step=".01" required value="${saved ? saved.counted : ''}"></div><div id="cl-diff" style="font-weight:700;margin-bottom:8px"></div><div class="field"><label>নোট</label><input name="note" value="${esc(saved?.note || '')}"></div><div class="chips"><button class="btn primary">সেভ করুন</button><button type="button" class="btn ghost" id="cl-print">🖨️ প্রিন্ট</button></div></form>${hist.length ? `<div class="muted small">আগের মিলান:</div>${hist.map(c => `<div style="font-size:12px;display:flex;justify-content:space-between"><span>${bnDate(c.date)}</span><span>গোনা ${money(c.counted)} • ${c.diff === 0 ? 'মিলেছে' : (c.diff > 0 ? 'বেশি ' : 'কম ') + money(Math.abs(c.diff))}</span></div>`).join('')}` : ''}`);
+  const f = $('#entity-form'), calc = () => closingCalc(f.elements.date.value || date, +f.elements.opening.value || 0);
+  const draw = () => {
+    const v = calc(), c = f.elements.counted.value === '' ? null : +f.elements.counted.value, ln = (a, b, o) => `<div style="display:flex;justify-content:space-between;${o || ''}"><span>${a}</span><span>${b}</span></div>`;
+    $('#cl-lines').innerHTML = ln('শুরুর ক্যাশ', money(v.opening)) + ln('+ নগদ বিক্রয়ের আদায়', money(v.cashSales)) + ln('+ নগদ বাকি আদায়', money(v.cashCols)) + ln('+ অন্যান্য আয়', money(v.inc)) + ln('− খরচ', money(v.exp)) + ln('− পণ্য কেনায় দেওয়া', money(v.buy)) + ln('− সরবরাহকারীকে দেওয়া', money(v.sup)) + ln('বাক্সে থাকার কথা', money(v.expected), 'font-weight:700;border-top:1px solid #d0d5dd;margin-top:4px;padding-top:4px');
+    $('#cl-diff').innerHTML = c == null ? '' : r2(c - v.expected) === 0 ? '<span style="color:#067647">✔ ক্যাশ মিলেছে</span>' : `<span style="color:#b42318">${c > v.expected ? 'বেশি আছে' : 'কম আছে'}: ${money(Math.abs(r2(c - v.expected)))}</span>`;
+  };
+  f.oninput = draw; draw();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const v = calc(), d = f.elements.date.value || date, ex = data.day_closings.find(c => c.date === d), counted = +f.elements.counted.value;
+    try { await saveRow('day_closings', { id: ex?.id || id(), date: d, opening: v.opening, expected: v.expected, counted, diff: r2(counted - v.expected), note: f.elements.note.value.trim() }); closeModal(); renderAll(); toast('দিনশেষ হিসাব সেভ হয়েছে।'); } catch (err) { toast(err.message); }
+  };
+  $('#cl-print').onclick = () => { const v = calc(), c = +f.elements.counted.value || 0, z = localStorage.getItem('hs_size') || 'a4', L = (a, b, s = '') => `<tr><td style="${s}">${a}</td><td style="text-align:right;${s}">${b}</td></tr>`;
+    printHtml(`<style>.mm table{min-width:0!important;width:100%;border-collapse:collapse}.mm td{font-size:inherit;color:inherit;border:0;padding:3px 0}</style><div class="mm" style="font-size:${z === 'a4' ? 14 : 12}px"><div style="text-align:center"><b style="font-size:18px">${esc(data.settings.shop_name || '')}</b><br>দিনশেষ ক্যাশ মিলান — ${bnDate(f.elements.date.value || date)}</div><table style="margin-top:10px">${L('শুরুর ক্যাশ', money(v.opening))}${L('+ নগদ বিক্রয়ের আদায়', money(v.cashSales))}${L('+ নগদ বাকি আদায়', money(v.cashCols))}${L('+ অন্যান্য আয়', money(v.inc))}${L('− খরচ', money(v.exp))}${L('− পণ্য কেনায় দেওয়া', money(v.buy))}${L('− সরবরাহকারীকে দেওয়া', money(v.sup))}${L('বাক্সে থাকার কথা', money(v.expected), 'font-weight:700;border-top:1px solid #000')}${L('আসলে আছে (গোনা)', money(c), 'font-weight:700')}${L(r2(c - v.expected) === 0 ? '✔ মিলেছে' : c > v.expected ? 'বেশি' : 'কম', money(Math.abs(r2(c - v.expected))), 'font-weight:700')}</table></div>`, z); };
+}
+const prevDash9 = renderDashboard;
+renderDashboard = function () {
+  prevDash9();
+  const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = '🧮 দিনশেষ ক্যাশ মিলান'; b.onclick = () => showClosing();
+  $('#page-dashboard .welcome')?.append(b);
 };
 init();
 
