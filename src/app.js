@@ -220,6 +220,7 @@ function showApp() {
   $('#profile-name').textContent = user?.email || 'দোকান মালিক';
   $('#profile-mode').textContent = mode === 'cloud' ? `ক্লাউড • ${currentRole}` : 'এই ডিভাইসের লোকাল ডেটা';
   applyBranding();
+  $('.chip-tag').textContent = currentRole.toUpperCase();
   renderAll();
 }
 function applyBranding() {
@@ -614,7 +615,7 @@ function renderAccounts() {
   const methodSummary = methods.map(m => {
     const sPaid = sum((data.sales || []).filter(x => (x.payment_method || 'নগদ') === m), x => x.paid);
     const dPaid = sum((data.due_collections || []).filter(x => (x.method || 'নগদ') === m), x => x.amount);
-    return `<span class="pill">${m}: ${money(sPaid + dPaid)}</span>`;
+    return `<span class="pill">${esc(m)}: ${money(sPaid + dPaid)}</span>`;
   }).join(' ');
 
   $('#page-accounts').innerHTML = `
@@ -1006,7 +1007,7 @@ async function collectDue(cid) {
     <p class="muted small">বর্তমান বকেয়া: <b>${money(c.due)}</b></p>
     <form id="entity-form">
       <div class="field"><label>আদায়ের পরিমাণ (৳)</label><input name="amount" type="number" min=".01" max="${c.due}" step=".01" required></div>
-      <div class="field"><label>পেমেন্ট মাধ্যম</label><select name="method"><option>নগদ</option><option>bKash</option><option>Nagad</option><option>ব্যাংক</option></select></div>
+      <div class="field"><label>পেমেন্ট মাধ্যম</label><select name="method"><option>নগদ</option><option>bKash</option><option>Nagad</option><option>রকেট</option><option>উপায়</option><option>ব্যাংক</option></select></div>
       <button class="btn primary full">আদায় সেভ করুন</button>
     </form>
   `);
@@ -1044,7 +1045,7 @@ document.addEventListener('click', async e => {
 
   if (a === 'modal-close' && (b === e.target || b.tagName === 'BUTTON')) closeModal();
   if (a === 'refresh') {
-    if (mode === 'cloud') await loadCloud();
+    try { if (mode === 'cloud') await loadCloud(); } catch (err) { return toast(err.message); }
     renderAll();
     toast('তথ্য রিফ্রেশ হয়েছে।');
   }
@@ -1103,7 +1104,7 @@ function download(blob, name) {
   a.href = u;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(u);
+  setTimeout(() => URL.revokeObjectURL(u), 2000);
 }
 
 function convertLegacyBackup(d) {
@@ -1171,7 +1172,7 @@ async function importBackup(e) {
       if (se) throw se;
       await loadCloud();
     } else {
-      data = converted;
+      for (const k of Object.keys(converted)) if (Array.isArray(converted[k])) data[k] = [...(data[k] || []), ...converted[k]];
       persist();
     }
     renderAll();
@@ -1856,6 +1857,94 @@ renderDashboard = function () {
   const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = '🧮 দিনশেষ ক্যাশ মিলান'; b.onclick = () => showClosing();
   $('#page-dashboard .welcome')?.append(b);
 };
+// ===== আপডেট ১০: আধুনিক আইকন, স্মার্ট সতর্কতা, দ্রুত খোঁজ =====
+const ICONS = {
+  dashboard: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', pos: 'M3 4h2l2 12h11l2-8H6M9 20h.01M17 20h.01',
+  jobs: 'M6 3h9l4 4v14H6zM9 12h7M9 16h5', products: 'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8',
+  customers: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 010 7M18 15c3 1 4 3 4 6',
+  purchases: 'M12 3v12M7 10l5 5 5-5M4 21h16', accounts: 'M3 6h18v13H3zM3 10h18M16 15h2', reports: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4'
+};
+const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`;
+document.querySelectorAll('.nav-item').forEach(b => b.querySelector('span').outerHTML = icon(b.dataset.page));
+document.querySelectorAll('#bnav button').forEach(b => b.innerHTML = icon(b.dataset.page) + b.textContent);
+const baseNav = nav;
+nav = function (p) {
+  baseNav(p);
+  document.querySelectorAll('#bnav button').forEach(b => b.classList.toggle('active', b.dataset.page === p));
+  window.scrollTo(0, 0);
+};
+nav(page);
+
+// গত ৩০ দিনের বিক্রির গতিতে কোন পণ্য ৭ দিনের মধ্যে ফুরাবে
+function runningOut() {
+  const d = new Date(); d.setDate(d.getDate() - 29);
+  const from = d.toLocaleDateString('en-CA'), sold = {};
+  data.sales.filter(s => s.date >= from).forEach(s => (s.items || []).forEach(i => sold[i.id] = (sold[i.id] || 0) + Number(i.qty)));
+  return data.products.filter(p => sold[p.id] && p.stock / (sold[p.id] / 30) <= 7);
+}
+const prevDash10 = renderDashboard;
+renderDashboard = function () {
+  prevDash10();
+  const soon = runningOut(), ready = data.jobs.filter(j => j.status === 'রেডি'), debt = data.customers.filter(c => c.due > 0);
+  const items = [
+    soon.length && ['products', `${bnQ(soon.length)}টি পণ্য ৭ দিনে ফুরাতে পারে: ${soon.slice(0, 3).map(p => esc(p.name)).join(', ')}`],
+    ready.length && ['jobs', `${bnQ(ready.length)}টি কাজ ডেলিভারির জন্য রেডি`],
+    debt.length && ['customers', `${bnQ(debt.length)} জনের কাছে বাকি ${money(sum(debt, c => c.due))}`]
+  ].filter(Boolean);
+  if (items.length) $('#page-dashboard .welcome').insertAdjacentHTML('afterend', `<div class="attention">${items.map(([p, t]) => `<button data-page="${p}">${t}</button>`).join('')}</div>`);
+};
+
+// রেডি কাজের কাস্টমারকে WhatsApp বার্তা
+const prevJobs10 = renderJobs;
+renderJobs = function () {
+  prevJobs10();
+  const sorted = [...data.jobs].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  document.querySelectorAll('#page-jobs tbody tr').forEach((tr, i) => {
+    const j = sorted[i], link = j?.status === 'রেডি' && waLink(j.phone, `আসসালামু আলাইকুম ${j.customer_name}, আপনার কাজ "${j.title}" রেডি। ${data.settings.shop_name}`);
+    if (link) tr.cells[7].insertAdjacentHTML('beforeend', ` <a class="btn ghost" target="_blank" rel="noopener" href="${esc(link)}">জানান</a>`);
+  });
+};
+
+// পণ্যে কোড (SKU) ঘর
+const prevForm10 = productForm;
+productForm = function (p = {}) {
+  prevForm10(p);
+  $('#entity-form .modal-grid').insertAdjacentHTML('beforeend', `<div class="field"><label>পণ্য কোড / বারকোড</label><input name="sku" value="${esc(p.sku || '')}"></div>`);
+};
+
+// কার্টে যোগ করলে খোঁজার লেখা যেন মুছে না যায়
+const prevPos10 = renderPos;
+renderPos = function () {
+  const q = $('#pos-search')?.value;
+  prevPos10();
+  if (q) { $('#pos-search').value = q; $('#pos-products').innerHTML = productTiles(q); }
+};
+
+function palette() {
+  if (!user && mode === 'cloud') return;
+  modal('দ্রুত খুঁজুন', '<input id="palette-q" style="width:100%" placeholder="পেজ, পণ্য বা কাস্টমারের নাম…"><div id="palette-list"></div>');
+  const all = [
+    ...Object.entries(titles).map(([p, t]) => [t, 'পেজ', () => nav(p)]),
+    ...data.products.map(p => [p.name, `${money(p.sell_price)} · স্টক ${p.stock}`, () => productForm(p)]),
+    ...data.customers.map(c => [c.name, 'বাকি ' + money(c.due), () => c.due > 0 ? collectDue(c.id) : editCustomer(c)])
+  ];
+  const draw = () => {
+    const q = norm($('#palette-q').value), found = all.filter(x => norm(x[0]).includes(q)).slice(0, 12);
+    $('#palette-list').innerHTML = found.map(x => `<button type="button" class="btn ghost"><span>${esc(x[0])}</span><small>${esc(x[1])}</small></button>`).join('') || 'কিছু পাওয়া যায়নি।';
+    [...$('#palette-list').children].forEach((b, i) => b.onclick = () => { closeModal(); found[i][2](); });
+  };
+  $('#palette-q').oninput = draw;
+  $('#palette-q').onkeydown = e => { if (e.key === 'Enter') $('#palette-list button')?.click(); };
+  draw(); $('#palette-q').focus();
+}
+$('#backup-btn').insertAdjacentHTML('beforebegin', '<button class="btn ghost" id="find-btn" title="Ctrl+K">🔍 <span class="desktop-only">খুঁজুন</span></button>');
+$('#find-btn').onclick = palette;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !$('#app').classList.contains('hidden')) { e.preventDefault(); palette(); }
+});
+
 init();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

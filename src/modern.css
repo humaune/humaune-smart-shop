@@ -1,0 +1,37 @@
+:root{--navy:#0d1b36;--line:#e1e7f0;--muted:#5d6a80}
+body{background:#f3f5f9;font-size:15px;line-height:1.55}
+.main{padding-inline:clamp(12px,2.6vw,34px)}
+.topbar{position:sticky;top:0;z-index:9;background:#f3f5f9ee;backdrop-filter:blur(10px)}
+.sidebar{background:var(--navy)}
+.nav-item{height:45px;font-size:15px}.nav-item svg,#bnav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav-item.active{background:#d5ad5024;box-shadow:none;color:#f4d58a}
+.eyebrow,.roi-kicker{display:none}
+.stat,.panel,.table-card{border-radius:14px;box-shadow:0 1px 3px #0d1b3612;transform:none}
+.stat strong{font-family:'Hind Siliguri',sans-serif;font-size:27px;font-variant-numeric:tabular-nums}
+.stat-head,.muted.small,.panel-sub,.stat small,.quick-link small,.bar-label,.roi-foot,.roi-metric small{font-size:12.5px;color:var(--muted)}
+th{font-size:12px;color:var(--muted);position:sticky;top:0}td{font-size:13.5px}tbody tr:hover{background:#d5ad500f}
+.table-wrap{max-height:65vh}
+.btn{min-height:40px;justify-content:center;font-size:14px}
+.icon-btn{min-width:38px;min-height:38px}
+.quick-link{min-height:66px;border-radius:12px}.quick-link b{font-size:14px}.quick-link:disabled{opacity:.45;cursor:not-allowed}
+#pos-products{max-height:58vh;overflow:auto}
+.welcome{flex-wrap:wrap;gap:10px}
+:is(button,a,input,select,textarea):focus-visible{outline:3px solid #d5ad50;outline-offset:2px}
+.attention{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.attention button{border:1px solid var(--line);border-left:4px solid #d5ad50;background:var(--surface);color:inherit;border-radius:10px;padding:10px 14px;text-align:left}
+#palette-list{display:grid;gap:6px;max-height:50vh;overflow:auto;margin-top:10px}#palette-list button{justify-content:space-between}
+html.dark,html.dark img{filter:none!important}
+html.dark{color-scheme:dark;--surface:#152238;--line:#2a3a56;--muted:#a4b1c8;background:#0b1424;color:#e8edf7}
+html.dark body,html.dark .topbar{background:#0b1424}
+html.dark :is(.stat,.panel,.table-card,.modal,.quick-link,.roi-panel,.roi-metric,.date-pill,.btn.ghost,.chipbar button,#greet,input,select,textarea){background:var(--surface);border-color:var(--line);color:#e8edf7}
+html.dark :is(h2,h3,.topbar h1,.stat strong,td,b,.roi-metric strong,#greet b){color:#e8edf7}
+html.dark th{background:#1b2a44}html.dark td{border-color:var(--line)}
+html.dark .btn.primary,html.dark .chipbar button.on{background:#d5ad50;color:#10192b}
+html.dark #m-prev,html.dark #sm-prev{color:#101828}html.dark :is(#m-prev,#sm-prev) :is(b,td){color:inherit}
+@media(max-width:760px){
+.main{padding-bottom:20px}.topbar .btn{min-width:42px}#quick-sale-btn{font-size:13px}
+input,select,textarea{font-size:16px!important}
+.modal-backdrop{place-items:end center!important;padding:0!important}.modal{border-radius:20px 20px 0 0;max-height:92dvh;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
+#bnav{left:0!important;right:0!important;bottom:0!important;border-radius:16px 16px 0 0!important;padding-bottom:env(safe-area-inset-bottom)}
+#bnav button{display:grid;justify-items:center;gap:2px;font-size:11px;padding:8px 0!important;color:#aeb9cc!important}#bnav button.active{color:#f4d58a!important}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
