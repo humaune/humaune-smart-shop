@@ -816,7 +816,7 @@ function expenseForm() {
   $('#entity-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    const row = { id: id(), ...f, amount: +f.amount };
+    const row = { id: id(), ...f, date: f.date || today(), amount: +f.amount };
     try {
       await saveRow('expenses', row);
       closeModal();
@@ -843,7 +843,7 @@ function incomeForm() {
   $('#entity-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    const row = { id: id(), ...f, amount: +f.amount };
+    const row = { id: id(), ...f, date: f.date || today(), amount: +f.amount };
     try {
       await saveRow('incomes', row);
       closeModal();
@@ -890,7 +890,7 @@ function purchaseForm() {
     const p = (data.products || []).find(x => x.id === f.product_id);
     const qty = Number(f.qty), cost = Number(f.unit_cost);
     if (!p || !Number.isInteger(qty) || qty <= 0 || !Number.isFinite(cost) || cost < 0) return toast('সঠিক পণ্য, পরিমাণ ও ক্রয়মূল্য দিন।');
-    const tot9 = qty * cost, paid = f.paid === '' ? tot9 : Math.round(Number(f.paid) * 100) / 100;
+    const tot9 = Math.round(qty * cost * 100) / 100, paid = f.paid === '' ? tot9 : Math.round(Number(f.paid) * 100) / 100;
     if (!(paid >= 0) || paid > tot9) return toast('পরিশোধ ০ থেকে মোট টাকার মধ্যে হতে হবে।');
     if (paid < tot9 && !f.supplier.trim()) return toast('বাকিতে কিনলে সরবরাহকারীর নাম লিখুন।');
     const purchase = {
@@ -902,7 +902,7 @@ function purchaseForm() {
       description: f.description.trim(),
       qty,
       unit_cost: cost,
-      total: qty * cost,
+      total: tot9,
       supplier: f.supplier.trim(),
       paid
     };
@@ -1603,7 +1603,7 @@ function editEntry(table, row) {
   $('#entity-form').onsubmit = async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    try { await saveRow(table, { ...row, ...f, amount: +f.amount }); closeModal(); renderAll(); toast('সংশোধন সেভ হয়েছে।'); } catch (err) { toast(err.message); }
+    try { await saveRow(table, { ...row, ...f, date: f.date || row.date, amount: +f.amount }); closeModal(); renderAll(); toast('সংশোধন সেভ হয়েছে।'); } catch (err) { toast(err.message); }
   };
 }
 function accountsDateFilter() {
