@@ -1223,6 +1223,9 @@ async function erase(table, row) {
       if (table === 'sales') {
         const { error } = await db.rpc('delete_sale', { p_id: row.id });
         if (error) throw error;
+      } else if (table === 'purchases') {
+        const { error } = await db.rpc('delete_purchase', { p_id: row.id });
+        if (error) throw error;
       } else {
         const { data: gone, error } = await db.from(table).delete().eq('id', row.id).select();
         if (error) throw error;
@@ -1230,6 +1233,11 @@ async function erase(table, row) {
       }
       await loadCloud();
     } else {
+      if (table === 'purchases') {
+        const p = data.products.find(x => x.id === row.product_id);
+        if (p && Number(p.stock) < Number(row.qty)) return toast('এই পণ্যের কিছু বিক্রি হয়ে গেছে, তাই স্টক কমানো যাচ্ছে না');
+        if (p) p.stock = Number(p.stock) - Number(row.qty);
+      }
       if (table === 'sales') {
         for (const i of row.items || []) { const p = data.products.find(x => x.id === i.id); if (p) p.stock = Number(p.stock) + i.qty; }
         const c = data.customers.find(x => x.id === row.customer_id); if (c) c.due = Math.max(0, c.due - row.due);
@@ -1816,7 +1824,50 @@ function renderCustomers() { renderCustomersBase(); customersDeleteButtons(); cu
 function renderJobs() { renderJobsBase(); jobsDeleteButtons(); jobsReadyButtons(); jobsWhatsAppButtons(); }
 function renderAccounts() { renderAccountsBase(); accountsDeleteButtons(); accountsDateFilter(); }
 function renderReports() { renderReportsBase(); reportsDateRange(); reportsSummaryButton(); }
-function renderPurchases() { renderPurchasesBase(); purchasesSupplierDues(); }
+function renderPurchases() { renderPurchasesBase(); purchasesSupplierDues(); purchasesEditDelete(); }
+
+function editPurchase(r) {
+  const field = (label, name, value, extra = '') => `<div class="field"><label>${label}</label><input name="${name}" value="${esc(value ?? '')}" ${extra}></div>`;
+  modal('ক্রয় সম্পাদনা — ' + esc(r.product_name), `<form id="entity-form"><div class="modal-grid">${field('তারিখ', 'date', r.date, 'type="date" required')}${field('পরিমাণ', 'qty', r.qty, 'type="number" min="1" step="1" required')}${field('একক ক্রয়মূল্য (৳)', 'unit_cost', r.unit_cost, 'type="number" min="0" step="any" required')}${field('পরিশোধ (৳)', 'paid', paidOf(r), 'type="number" min="0" step=".01" required')}</div>${field('সরবরাহকারী', 'supplier', r.supplier)}${field('ক্যাটাগরি', 'category', r.category)}${field('বিবরণ', 'description', r.description)}<button class="btn primary full">সংশোধন সেভ করুন</button></form>`);
+  $('#entity-form').onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target)), qty = Number(f.qty), cost = Number(f.unit_cost), paid = Number(f.paid);
+    const total = Math.round(qty * cost * 100) / 100;
+    if (paid > total) return toast('পরিশোধ মোট টাকার বেশি হতে পারে না।');
+    if (paid < total && !f.supplier.trim()) return toast('বাকিতে কিনলে সরবরাহকারীর নাম লিখুন।');
+    const next = { ...r, ...f, qty, unit_cost: cost, total, paid };
+    try {
+      if (mode === 'cloud') {
+        const { error } = await db.rpc('update_purchase', { p_id: r.id, p: next });
+        if (error) throw error;
+        await loadCloud();
+      } else {
+        const p = data.products.find(x => x.id === r.product_id);
+        const stock = p ? Number(p.stock) + qty - Number(r.qty) : 0;
+        if (stock < 0) return toast('বিক্রি হওয়া পরিমাণের চেয়ে কম করা যাবে না।');
+        if (p) p.stock = stock;
+        data.purchases[data.purchases.findIndex(x => x.id === r.id)] = next;
+        persist();
+      }
+      closeModal(); renderAll(); toast('ক্রয় সংশোধন হয়েছে।');
+    } catch (err) { toast('সেভ হয়নি: ' + err.message); }
+  };
+}
+function purchasesEditDelete() {
+  const list = [...(data.purchases || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  if (!list.length) return;
+  document.querySelectorAll('#page-purchases tbody tr').forEach((tr, i) => {
+    if (!list[i]) return;
+    const cell = tr.insertCell();
+    cell.style.whiteSpace = 'nowrap';
+    for (const [text, title, run] of [['✏️', 'সম্পাদনা', () => editPurchase(list[i])], ['🗑️', 'মুছুন', () => erase('purchases', list[i])]]) {
+      const b = document.createElement('button');
+      b.className = 'btn ghost'; b.textContent = text; b.title = title; b.onclick = run;
+      cell.append(b, ' ');
+    }
+  });
+  $('#page-purchases thead tr')?.insertAdjacentHTML('beforeend', '<th>সম্পাদনা / মুছুন</th>');
+}
 
 init();
 
