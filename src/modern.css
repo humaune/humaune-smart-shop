@@ -35,3 +35,12 @@ input,select,textarea{font-size:16px!important}
 #bnav{left:0!important;right:0!important;bottom:0!important;border-radius:16px 16px 0 0!important;padding-bottom:env(safe-area-inset-bottom)}
 #bnav button{display:grid;justify-items:center;gap:2px;font-size:11px;padding:8px 0!important;color:#aeb9cc!important}#bnav button.active{color:#f4d58a!important}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* app.js থেকে সরানো স্টাইল */
+#print-area{display:none}.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}#bnav{display:none}
+@media print{body>*:not(#print-area){display:none!important}#print-area{display:block;color:#000;font-size:12px}#print-area table{width:100%;min-width:0!important}}
+@media screen{html.dark{filter:invert(.9) hue-rotate(180deg);background:#fff}html.dark img{filter:invert(1) hue-rotate(180deg)}}
+@media screen and (max-width:760px){#bnav{display:flex;position:fixed;left:6px;right:6px;bottom:6px;z-index:20;background:#101c35;border-radius:14px}#bnav button{flex:1;background:none;border:0;color:#fff;padding:12px 0}#app{padding-bottom:64px}}
+.sidebar{overflow-y:auto;overscroll-behavior:contain;z-index:30}.sidebar>*{flex-shrink:0}#svc-panel .btn{flex:1 1 160px;padding:16px;font-size:15px}
+#greet{position:fixed;top:78px;right:14px;z-index:60;max-width:290px;background:#fff;border:1px solid #e3e8f2;border-left:4px solid #d4af37;border-radius:14px;padding:12px 34px 12px 14px;box-shadow:0 10px 30px #0b153325;font-size:13px;line-height:1.5;animation:gin .4s}#greet b{display:block;font-size:15px;color:#101c35}#greet button{position:absolute;top:6px;right:8px;border:0;background:none;font-size:15px;cursor:pointer;color:#667}@keyframes gin{from{opacity:0;transform:translateY(-10px)}}@media(max-width:760px){#greet{top:64px;right:8px;max-width:calc(100vw - 16px)}}
+.panel{min-width:0}.chart{gap:6px}.bar-col{min-width:0}.bar-val{font-size:9px;white-space:nowrap}.cat-hide{display:none!important}.chipbar{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.chipbar button{border:1px solid #d0d5dd;background:#fff;border-radius:999px;padding:6px 12px;cursor:pointer;font-size:12px}.chipbar button.on{background:#101c35;color:#fff;border-color:#101c35}

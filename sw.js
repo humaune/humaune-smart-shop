@@ -1,4 +1,4 @@
-const CACHE='humayun-erp-shell-v4';
+const CACHE='humayun-erp-shell-v5';
 const BASE=self.registration.scope;
 const ASSETS=['','index.html','src/styles.css','src/modern.css','src/app.js','manifest.webmanifest','icon-192.png','icon-512.png'].map(p=>new URL(p,BASE).toString());
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
